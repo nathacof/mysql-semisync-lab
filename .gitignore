@@ -1,0 +1,17 @@
+# What the lab downloads, builds and writes
+/build/
+/downloads/
+/logs/
+/mysql/
+/orc/
+/raft/
+/results/
+/sandboxes/
+/*-plugin.cnf
+/insert.err
+/ratchet.*
+/.run-*.lock
+__pycache__/
+# Yours: paths for this machine, and the next commit message
+/local.env
+/.commit-message
