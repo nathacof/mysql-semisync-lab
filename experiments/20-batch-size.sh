@@ -47,6 +47,8 @@ done
 dumps() { [ "$(p "SELECT COUNT(*) FROM information_schema.processlist WHERE command LIKE 'Binlog Dump%'")" = 2 ]; }
 wait_until 60 dumps && wait_until 30 two_replicas || die "replicas did not reconnect through the capped links"
 off_before=$(status p Rpl_semi_sync_source_no_times)
+# Semi-sync promises "received", not "applied". Hold the appliers so the two can't be mistaken.
+act r1 "STOP REPLICA SQL_THREAD"; act r2 "STOP REPLICA SQL_THREAD"
 
 probe() {   # one tiny commit at a time; writes each wait in milliseconds
    while [ ! -e "$work/stop" ]; do
@@ -55,7 +57,16 @@ probe() {   # one tiny commit at a time; writes each wait in milliseconds
       echo $((($(date +%s%N) - start) / 1000000)) >>"$work/waits"
    done
 }
-on_replicas() { echo $(($(r1 "SELECT COUNT(*) FROM lab.burst") + $(r2 "SELECT COUNT(*) FROM lab.burst"))); }
+# how many replicas have received every transaction the primary has committed so far
+holders() {
+   local want n count=0
+   want=$(gtids p)
+   for n in r1 r2; do
+      [ "$($n "SELECT GTID_SUBSET('$want', CONCAT(@@global.gtid_executed, ',', received_transaction_set))
+               FROM performance_schema.replication_connection_status")" != 1 ] || count=$((count + 1))
+   done
+   echo $count
+}
 
 step "Load the rows"
 : >"$work/waits"
@@ -67,7 +78,7 @@ for ((first = 1; first <= ROWS; first += BATCH_ROWS)); do
    p "SET SESSION cte_max_recursion_depth=$ROWS;
       INSERT INTO lab.burst WITH RECURSIVE n(i) AS (SELECT $first UNION ALL SELECT i+1 FROM n WHERE i<$last)
       SELECT i, REPEAT('x', $ROW_BYTES) FROM n" || die "insert failed"
-   [ -n "$early" ] || early=$(on_replicas)   # rows on both replicas when the first batch said OK
+   [ -n "$early" ] || early=$(holders)   # asked the moment the first batch said OK
 done
 sleep 2
 touch "$work/stop"
@@ -75,21 +86,21 @@ off_times=$(($(status p Rpl_semi_sync_source_no_times) - off_before))
 longest=$(sort -n "$work/waits" | tail -1)
 note "times semi-sync switched off: $off_times"
 note "longest wait for a tiny commit: $longest milliseconds"
-note "rows on the two replicas together when the first OK arrived: $early"
+note "replicas that had received the first transaction when its OK arrived: $early"
 
 case $mode in
    onebig)
       check "One transaction switched semi-sync off" "sending it takes longer than the timeout; no other load is needed" \
          "times semi-sync switched off" "$off_times" 1
-      check "Its OK arrived before any replica had a row of it" "the client was told OK for data only the primary held" \
-         "rows on the replicas at the OK" "$early" 0
+      check "Its OK arrived before any replica had received it" "the client was told OK for data only the primary held" \
+         "replicas holding it at the OK" "$early" 0
       check "A tiny commit waited behind it" "a one-row insert pays for the large transaction ahead of it" \
          "longest wait is at least 8000 milliseconds" "$([ "$longest" -ge 8000 ] && echo yes || echo no)" yes
       finish "One large transaction is enough to release the brake." ;;
    batches)
       check "Semi-sync never switched off" "each batch is sent well inside the timeout" "times semi-sync switched off" "$off_times" 0
-      check "An OK means a replica has the batch" "the brake held for every transaction" \
-         "a replica had rows at the first OK" "$([ "$early" -ge $BATCH_ROWS ] && echo yes || echo no)" yes
+      check "An OK means a replica has received the batch" "the brake held for every transaction" \
+         "at least one replica held it at the OK" "$([ "$early" -ge 1 ] && echo yes || echo no)" yes
       check "Tiny commits never waited long" "they queue behind one batch, not the whole load" \
          "longest wait is under 8000 milliseconds" "$([ "$longest" -lt 8000 ] && echo yes || echo no)" yes
       finish "The same rows in batches that fit inside the timeout keep every OK true." ;;
