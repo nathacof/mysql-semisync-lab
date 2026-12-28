@@ -2,6 +2,7 @@
 # The evidence for "Semi-sync 303": what the brake does under a write burst.
 # Usage: 19-write-burst.sh async|default|braked|applier
 # SOURCE_TIMEOUT=milliseconds overrides the semi-sync timeout, to prove the checks can fail.
+# CLIENT_ROWS=n limits each client in the burst, to prove that a limit is caught.
 # DELETES AND REBUILDS the sandbox when it ends.
 source "$(dirname "$0")/lib.sh"
 mode=${1:-}
@@ -13,6 +14,9 @@ case $mode in
    *) die "usage: $0 async|default|braked|applier" ;;
 esac
 CLIENTS=16 ROW_BYTES=100000 LINK_BYTES=2000000 BACKFILL_ROWS=400 RUN_SECONDS=30
+# No practical limit: clients write until the cut. Ids are client * 100000 + i, so stay below 100000.
+CLIENT_ROWS=${CLIENT_ROWS:-99999}
+[ "$CLIENT_ROWS" -lt 100000 ] || die "CLIENT_ROWS must be below 100000, or ids collide"
 intro "$title" <<TXT
 Setup:    1 primary and 2 replicas on one machine, semi-sync timeout $timeout milliseconds
           ($([ $mode = async ] && echo "semi-sync switched OFF for this run" || echo "lossless, AFTER_SYNC")).
@@ -87,7 +91,7 @@ wait_until 60 dumps ||
 off_before=$(status p Rpl_semi_sync_source_no_times)
 
 step "Run the burst for $RUN_SECONDS seconds"
-for c in $(seq $CLIENTS); do client $c 100 & clients+=($!); done
+for c in $(seq $CLIENTS); do client $c $CLIENT_ROWS & clients+=($!); done
 sleep 4
 note "backfill starts"
 p "SET SESSION cte_max_recursion_depth=$BACKFILL_ROWS;
@@ -97,6 +101,8 @@ sleep $((RUN_SECONDS - 4))
 
 step "Freeze the list of answered commits, then cut both links (the primary is lost)"
 cp "$work/answered" "$work/frozen"
+writing=0
+for pid in "${clients[@]}"; do [ "$(running $pid)" = no ] || writing=$((writing + 1)); done
 backfill=no; [ ! -e "$work/backfill-answered" ] || backfill=yes
 semisync=$(status p Rpl_semi_sync_source_status)
 off_times=$(($(status p Rpl_semi_sync_source_no_times) - off_before))
@@ -121,6 +127,8 @@ note "semi-sync at the cut: $semisync, times it switched off during the burst: $
 
 check "The primary was answering clients" "a run with no answered commit proves nothing" \
    "at least one commit answered OK" "$(holds $answered)" yes
+check "Every client was still writing at the cut" "otherwise the size of the load decides the counts, not the brake" \
+   "clients still running at the cut" "$writing" $CLIENTS
 case $mode in
    async)
       check "Answered rows exist only on the lost primary" "nothing slowed the writers to the speed of the link" \
