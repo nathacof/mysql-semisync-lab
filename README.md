@@ -1,6 +1,6 @@
 # MySQL semi-sync lab
 
-One primary and two replicas on your Linux machine, and 18 experiments that break them on purpose.
+One primary and two replicas on your Linux machine, and 20 experiments that break them on purpose.
 This is the lab behind the semi-sync series on [Nate's News](https://nathan.coffield.me/). Every claim
 in the posts comes from a script here, so you can check it, or prove it wrong.
 
@@ -81,6 +81,8 @@ Run a script without a mode, and it lists the modes it has.
 | | `11-orc-raft-fence.sh` | Can a primary that is cut off fence itself in time? |
 | | `18-orc-timings.sh` | How much do those timings vary? Takes 20 minutes |
 | 302 | `17-ratchet.sh` | Can you raise durability step by step, without failing a write? |
+| 303 | `19-write-burst.sh` | What does the semi-sync brake do under a write burst? |
+| | `20-batch-size.sh` | Can one large transaction switch semi-sync off? |
 | several | `16-evidence-gaps.sh` | Smaller claims, each tested by itself |
 
 The scripts with `orc` in their name build and run [Orchestrator](https://github.com/percona/orchestrator) at

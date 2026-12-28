@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 """Relay TCP connections with added network delay. No root needed.
 
-usage: delay.py LISTEN_PORT TARGET_PORT ROUND_TRIP_MS
+usage: delay.py LISTEN_PORT TARGET_PORT ROUND_TRIP_MS [BYTES_PER_SECOND]
 Each direction is held for half of the round trip.
+BYTES_PER_SECOND caps what flows from the target back to the caller.
 """
 import asyncio, sys
 
 listen, target = int(sys.argv[1]), int(sys.argv[2])
 one_way = float(sys.argv[3]) / 2000
+rate = float(sys.argv[4]) if len(sys.argv) > 4 else 0
 
-async def pipe(reader, writer):
-    queue, loop = asyncio.Queue(), asyncio.get_running_loop()
+async def pipe(reader, writer, cap=0):
+    # A capped queue is bounded, so a slow link pushes back on the sender.
+    queue, loop = asyncio.Queue(16 if cap else 0), asyncio.get_running_loop()
 
     async def read():
         try:
             while data := await reader.read(65536):
-                queue.put_nowait((loop.time() + one_way, data))
+                await queue.put((loop.time() + one_way, data))
         finally:
-            queue.put_nowait((0, None))
+            await queue.put((0, None))
 
     async def write():
         while True:
@@ -26,6 +29,8 @@ async def pipe(reader, writer):
                 return writer.close()
             if (wait := due - loop.time()) > 0:
                 await asyncio.sleep(wait)
+            if cap:
+                await asyncio.sleep(len(data) / cap)
             writer.write(data)
             await writer.drain()
 
@@ -33,7 +38,7 @@ async def pipe(reader, writer):
 
 async def handle(reader, writer):
     up_reader, up_writer = await asyncio.open_connection("127.0.0.1", target)
-    await asyncio.gather(pipe(reader, up_writer), pipe(up_reader, writer),
+    await asyncio.gather(pipe(reader, up_writer), pipe(up_reader, writer, rate),
                          return_exceptions=True)
 
 async def main():
