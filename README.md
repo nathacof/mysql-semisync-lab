@@ -1,7 +1,7 @@
 # MySQL semi-sync lab
 
-One primary and two replicas on your Linux machine, and 20 experiments that break them on purpose.
-This is the lab behind the semi-sync series on [Nate's News](https://nathan.coffield.me/). Every claim
+One primary and two replicas on your Linux machine, and 21 experiments that break them on purpose.
+This is the lab behind the semi-sync series on [Nate's Notes](https://nathan.coffield.me/). Every claim
 in the posts comes from a script here, so you can check it, or prove it wrong.
 
 ## Start here
@@ -77,6 +77,7 @@ Run a script without a mode, and it lists the modes it has.
 | 203 | `6-orc-failover.sh` | Is the new primary still protected? |
 | | `8-orc-errant.sh` | What happens to a transaction only one server has? |
 | | `9-orc-hook.sh` | Can a write get in before your failover hook has finished? |
+| | `21-orc-backlog.sh` | Does the promotion script have to wait for the relay log? |
 | 301 | `10-orc-raft.sh` | What does it cost to run Orchestrator on the database hosts? |
 | | `11-orc-raft-fence.sh` | Can a primary that is cut off fence itself in time? |
 | | `18-orc-timings.sh` | How much do those timings vary? Takes 20 minutes |

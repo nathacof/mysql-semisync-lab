@@ -29,7 +29,8 @@ steps_for() {
       203) echo "experiments/6-orc-failover.sh"; echo "experiments/6-orc-failover.sh --no-semi-sync"
            modes 8-orc-errant.sh level ahead inject reset
            modes 9-orc-hook.sh set set-fail gated gated-fail preset pre-fail
-           modes 16-evidence-gaps.sh hook-ampersand ;;
+           modes 16-evidence-gaps.sh hook-ampersand
+           modes 21-orc-backlog.sh wait nowait limit ;;
       301) modes 10-orc-raft.sh elsewhere colocated no-majority two-nodes-host two-nodes-peer two-servers
            modes 11-orc-raft-fence.sh none none-async default-timeout sql kill leader-loss agent-crash majority-lost offhost offhost-async ;;
       302) echo "experiments/17-ratchet.sh" ;;
