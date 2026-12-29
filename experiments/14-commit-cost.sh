@@ -46,7 +46,8 @@ distance)
       awk -v ns=$(($(date +%s%N) - start)) 'BEGIN { printf "%.0f", 1600 / (ns / 1e9) }'
    }
    holds() { awk "BEGIN { print ($1) ? \"yes\" : \"no\" }"; }
-   attached() { wait_until 60 two_replicas || die "replicas did not reconnect"; }
+   # commits sent right after a reconnect stall for about a second in total, so let the links settle first
+   attached() { wait_until 60 two_replicas || die "replicas did not reconnect"; sleep 5; }
    p "CREATE TABLE IF NOT EXISTS lab.c (id INT AUTO_INCREMENT PRIMARY KEY, v INT)"
    step "Take relay log syncs out of the picture" "This run isolates the network."
    set_sync 10000
