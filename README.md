@@ -7,7 +7,8 @@ in the posts comes from a script here, so you can check it, or prove it wrong.
 ## Start here
 
 You need 64-bit Linux, git, curl, xz, Python 3 and Go 1.21 or newer. The Orchestrator experiments also need gcc.
-Nothing needs root, and everything runs on `127.0.0.1`.
+Ubuntu 24.04 also needs one package: `sudo apt install libaio1t64`. Nothing else needs root, and everything runs on
+`127.0.0.1`.
 
 **To follow post 101 by hand,** build a plain cluster with semi-sync off:
 
