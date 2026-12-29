@@ -21,7 +21,8 @@ steps_for() {
            echo "experiments/1-crash-primary.sh" ;;
       103) modes 14-commit-cost.sh distance sync acks
            echo "experiments/2-two-acks.sh"; echo "experiments/4-latency.sh"; echo "experiments/5-relay-sync.sh" ;;
-      201) echo "experiments/15-crashed-primary.sh"; echo "experiments/3-failover.sh"
+      201) echo "experiments/15-crashed-primary.sh"; modes 15-crashed-primary.sh inject reset
+           echo "experiments/3-failover.sh"
            modes 16-evidence-gaps.sh persist returned-write ;;
       202) modes 7-orc-lost-ack.sh lock error
            modes 16-evidence-gaps.sh after-commit fail-if-lagging

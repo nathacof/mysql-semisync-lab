@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 # The evidence for "Semi-sync 201": the primary that came back.
-# Usage: 15-crashed-primary.sh
+# Usage: 15-crashed-primary.sh [inject|reset]
+#   (no mode)  plug the old primary back in, watch it break, rebuild it with clone
+#   inject     "fix" the errant GTID with an empty transaction on the new primary
+#   reset      "fix" it by rewriting the old primary's GTID history
+# REPAIR_DATA=1 really removes the extra row first, to prove the hazard checks of inject and reset can fail.
 # DELETES AND REBUILDS the sandbox when it ends.
 source "$(dirname "$0")/lib.sh"
-[ $# = 0 ] || die "usage: $0"
+mode=${1:-}
+case $mode in ''|inject|reset) ;; *) die "usage: $0 [inject|reset]" ;; esac
 intro "Can a crashed primary be plugged back in?" <<'TXT'
 Question: after a manual failover, what does the old primary hold, what does
           replication notice about it, and how is it rebuilt?
 Setup:    lossless semi-sync; no orchestrator. The sandbox's option files enable
           semi-sync, so restarted servers read it from there.
 TXT
+[ -z "$mode" ] || note "Mode $mode: make the GTID sets match without copying any data, then see what that fixed."
 preflight
 trap rebuild EXIT
 
@@ -56,6 +62,46 @@ check "It has an errant transaction" "it can no longer be a clean replica" "extr
 binlog=$("$(p 'SELECT @@basedir' | sed 's,/$,,')/bin/mysqlbinlog" --include-gtids="$errant" -vv --base64-output=DECODE-ROWS "$sb"/primary/data/mysql-bin.[0-9]* | grep '^###')
 sed 's/^/      /' <<<"$binlog"
 check "The extra row can be read from the binary log" "do this before destroying the only copy" "row value 2 present" "$(grep -q '@1=2' <<<"$binlog" && echo yes || echo no)" yes
+
+row_in_binlog() {
+   "$("$1" 'SELECT @@basedir' | sed 's,/$,,')/bin/mysqlbinlog" -vv --base64-output=DECODE-ROWS "$sb"/primary/data/mysql-bin.[0-9]* | grep -q '@1=2'
+}
+if [ -n "$mode" ]; then
+   act p "SET GLOBAL rpl_semi_sync_source_enabled=0"
+   if [ -n "${REPAIR_DATA:-}" ]; then
+      note "REPAIR_DATA: removing row 2 for real, without logging it"
+      act p "SET GLOBAL super_read_only=0; SET SESSION sql_log_bin=0; DELETE FROM lab.t WHERE id=2; SET GLOBAL super_read_only=1"
+   fi
+   if [ $mode = inject ]; then
+      step "\"Fix\" it: an empty transaction with the errant name, on the new primary"
+      act r1 "SET GTID_NEXT='$errant'; BEGIN; COMMIT; SET GTID_NEXT='AUTOMATIC'"
+   else
+      step "\"Fix\" it: rewrite the old primary's GTID history to match the new primary"
+      act p "SET GLOBAL super_read_only=0; SET GLOBAL read_only=0; RESET BINARY LOGS AND GTIDS; SET GLOBAL gtid_purged='$(gtids r1)'; SET GLOBAL super_read_only=1"
+   fi
+   check "Subtraction now finds nothing extra" "the only warning there was is gone" "GTIDs only on the old primary" "$(errant_set)" ""
+   attach
+   act r1 "INSERT INTO lab.t VALUES (4)"
+   wait_until 30 has_row p 4
+   check "Replication looks healthy" "nothing reports a problem" "IO/SQL threads running" "$(status_of p)" Yes/Yes
+   if [ $mode = inject ]; then
+      check "HAZARD: the two servers still differ" "changing names moved no data" "ids on old primary / new primary" "$(ids p) / $(ids r1)" "1,2,3,4 / 1,3,4"
+   else
+      # the new history claims row 3 was already applied here, so the source never sends it
+      check "HAZARD: it keeps the extra row AND never receives row 3" "the rewritten history marks row 3 as done on a server that never had it" \
+         "ids on old primary / new primary" "$(ids p) / $(ids r1)" "1,2,4 / 1,3,4"
+   fi
+   if [ $mode = reset ]; then
+      check "HAZARD: the binary log no longer holds the extra row" "the record of what was different is destroyed too" \
+         "row value 2 present" "$(row_in_binlog p && echo yes || echo no)" no
+   fi
+   step "Later, a client on the new primary uses id 2"
+   act r1 "INSERT INTO lab.t VALUES (2)"
+   sql_stopped() { [ "$(field p Replica_SQL_Running)" = No ]; }
+   wait_until 30 sql_stopped
+   check "HAZARD: replication stops anyway" "the wrong row was there all along" "Last_SQL_Errno" "$(field p Last_SQL_Errno)" 1062
+   finish "Matching GTIDs do not mean matching data." "Rebuild the server from a copy of the new primary."
+fi
 
 step "Plug it back in anyway"
 attach
