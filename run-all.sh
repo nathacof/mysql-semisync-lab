@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Run the experiments behind one or more posts, one after another.
-# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|story|story-8.0|timings]...
+# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|story|story-8.0|parsersql|timings]...
 # Without a post number it runs 101 to 303. The others have to be named:
 #   timings     takes 20 minutes by itself
 #   story       experiments 27 to 29, about 45 minutes. Downloads MariaDB and builds a second version of Orchestrator
 #   story-8.0   experiment 27 on MySQL 8.0, with the original project's Orchestrator too. Needs MYSQL_SERIES=8.0
+#   parsersql   experiment 30. Downloads four servers
 # DELETES AND REBUILDS the lab sandbox. Do not use the lab while it runs.
 # Each step gets its own log, plus one summary log for the run.
 # STEP_TIMEOUT=seconds (default 900) stops a step that hangs.
@@ -13,7 +14,7 @@ LAB_LOG=none; source "$(dirname "$0")/env.sh"; unset LAB_LOG
 LABDIR=$LAB LOGS=$LOG_DIR
 STEP_TIMEOUT=${STEP_TIMEOUT:-900}
 POSTS="101 102 103 201 202 203 301 302 303"
-usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|story|story-8.0|timings]..." >&2; exit 2; }
+usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|story|story-8.0|parsersql|timings]..." >&2; exit 2; }
 
 # post -> "script mode" per line
 steps_for() {
@@ -48,6 +49,7 @@ steps_for() {
               for b in default wait-120; do echo "experiments/29-orc-mariadb-backlog.sh $b $c"; done
            done ;;
       story-8.0) local b c; for b in openark percona proxysql; do for c in broken slow both-slow; do echo "experiments/27-orc-who-has-the-row.sh $c $b"; done; done ;;
+      parsersql) modes 30-parsersql.sh typo mysql-8.4 mysql-9.7 percona-8.0 mariadb-10.11 ;;
       timings) echo "experiments/18-orc-timings.sh" ;;
    esac
 }
@@ -56,7 +58,7 @@ list= groups=()
 for a in "$@"; do
    case $a in
       --list) list=1 ;;
-      101|102|103|201|202|203|301|302|303|story|story-8.0|timings) groups+=("$a") ;;
+      101|102|103|201|202|203|301|302|303|story|story-8.0|parsersql|timings) groups+=("$a") ;;
       *) usage ;;
    esac
 done

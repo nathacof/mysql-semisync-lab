@@ -2,6 +2,7 @@
 
 One primary and two replicas on your Linux machine, and 24 experiments that break them on purpose.
 Two of those use MariaDB, and start their own servers.
+One more, experiment 30, is about reading a server's log from Python, and starts its own servers.
 This is the lab behind the semi-sync series on [Nate's Notes](https://nathan.coffield.me/). Every claim
 in the posts comes from a script here, so you can check it, or prove it wrong.
 
@@ -67,6 +68,7 @@ Run a script without a mode, and it lists the modes it has.
 | | `2-two-acks.sh` | What do you gain and lose by waiting for two replicas? |
 | | `4-latency.sh` | What does waiting cost per commit, with no network delay? |
 | | `5-relay-sync.sh` | What does `sync_relay_log=1` cost? |
+| [ParserSQL comes to Python](https://nathan.coffield.me/parsersql-python/) | `30-parsersql.sh` | Does the package read every entry of a general log? |
 
 ### Posts still to come
 
@@ -103,6 +105,16 @@ MYSQL_SERIES=8.0 bash experiments/27-orc-who-has-the-row.sh broken openark
 
 Experiments 28 and 29 download MariaDB 12.3 or 10.11, about 400 megabytes each, and need about 1 gigabyte of free memory.
 With `BREAK=nofault`, experiments 27 and 29 leave the fault out. Nothing is lost then, so the run must end in `FAILURES`.
+
+Experiment 30 doesn't use the cluster. It needs Python 3.11 or newer with `venv`, and downloads MySQL 8.4.8 or 9.7.1, Percona Server
+8.0.45 or MariaDB 10.11.20, about 60 to 400 megabytes each. Its `typo` mode needs no server, only git and g++. `archive.mariadb.org` can forward the MariaDB
+download to a mirror, such as `hasky.mariadb.org`, so a firewall has to allow that too. Or put the file in `downloads/` yourself: the script
+checks it either way. Run one server at a time:
+
+```bash
+bash experiments/30-parsersql.sh typo
+bash experiments/30-parsersql.sh mysql-8.4
+```
 
 ## A log tailer for the multi-region experiments
 
