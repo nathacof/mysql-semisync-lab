@@ -65,7 +65,7 @@ step "Cap every link, and send the bursts"
 set_links "1 2" "2 3" speed=$LINK
 start=$(now)
 ( last=; while [ ! -e "$D/stop" ]; do   # what server 2 sees, when it changes
-     s=$(members 2); [ "$s" = "$last" ] || { echo "   $(since $start) seconds, server 2 lists: ${s:-no answer}"; last=$s; }; sleep 1; done ) &
+     s=$(members 2); [ "$s" = "$last" ] || { echo "   $(since $start) seconds, server 2 lists: ${s:-no answer}"; last=$s; }; sleep 1; done ) & disown
 for b in $(seq $ROUNDS); do
    for c in 1 2 3 4; do
       ( for try in 1 2 3; do for m in 1 2 3; do   # the clients follow the primary, as an application would

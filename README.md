@@ -120,7 +120,8 @@ Start them by name, such as `bash experiments/25-takeover.sh not-stopped`, or wi
 `run-all.sh` without a number leaves them out. With one, it deletes your cluster first, to make room.
 
 - **Memory:** 2 to 3 gigabytes free. A script refuses to start with less.
-- **Tools:** `ip` and `tc` (iproute2), `unshare` and `flock` (util-linux). Experiments 24 to 26 build the log tailer, which needs Go.
+- **Tools:** `ip` and `tc` (iproute2), `unshare` and `flock` (util-linux). Experiments 24 to 26 build the log tailer. It needs Go 1.25.3,
+  and Go 1.21 or newer downloads that version by itself.
   Some kernels can't delay packets by themselves. There the lab builds its own small relay, which needs gcc.
 - **Ubuntu 24.04 blocks private networks for ordinary users.** The script tells you, and lists your choices. It never
   changes that setting for you. The safest choice is a virtual machine that you can throw away.
