@@ -4,6 +4,8 @@
 #   bash build.sh --test   also run the test that comes with each patch
 # Nothing is installed. The first run downloads the sources and their Go modules.
 set -euo pipefail
+# binlogsrv names this Go version, and its pinned Vitess doesn't compile with Go 1.27. Any Go from 1.21 on can fetch it.
+export GOTOOLCHAIN=${BINLOGSRV_GO:-go1.25.3}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$HERE/../env.sh"
 COMMIT=7890b544bdba3d9627c282b4b6c74c4c9146f18b
 VITESS=v0.10.3-0.20251112080019-f40197c2a59d
