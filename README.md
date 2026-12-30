@@ -67,6 +67,7 @@ Run a script without a mode, and it lists the modes it has.
 | | `2-two-acks.sh` | What do you gain and lose by waiting for two replicas? |
 | | `4-latency.sh` | What does waiting cost per commit, with no network delay? |
 | | `5-relay-sync.sh` | What does `sync_relay_log=1` cost? |
+| [ParserSQL comes to Python](https://nathan.coffield.me/parsersql-python/) | `30-parsersql.sh` | Does the package read every entry of a general log? |
 
 ### Posts still to come
 
@@ -87,13 +88,14 @@ Run a script without a mode, and it lists the modes it has.
 | 303 | `19-write-burst.sh` | What does the semi-sync brake do under a write burst? |
 | | `20-batch-size.sh` | Can one large transaction switch semi-sync off? |
 | several | `16-evidence-gaps.sh` | Smaller claims, each tested by itself |
-| the call for testers | `30-parsersql.sh` | Does `parsersql-python` read every entry of a general log? |
 
 The scripts with `orc` in their name build and run [Orchestrator](https://github.com/percona/orchestrator) at
 commit 63daf1c3.
 
 Experiment 30 doesn't use the cluster. It needs Python 3.11 or newer with `venv`, and downloads MySQL 8.4.8 or 9.7.1, Percona Server
-8.0.45 or MariaDB 10.11.20, about 60 to 400 megabytes each. Its `typo` mode needs no server, only g++. Run one server at a time:
+8.0.45 or MariaDB 10.11.20, about 60 to 400 megabytes each. Its `typo` mode needs no server, only git and g++. `archive.mariadb.org` can forward the MariaDB
+download to a mirror, such as `hasky.mariadb.org`, so a firewall has to allow that too. Or put the file in `downloads/` yourself: the script
+checks it either way. Run one server at a time:
 
 ```bash
 bash experiments/30-parsersql.sh typo
