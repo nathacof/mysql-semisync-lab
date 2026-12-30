@@ -99,7 +99,7 @@ echo "SUMMARY case=$c build=$build setting=$setting mysql=$(r1 'SELECT VERSION()
 
 if [ $c != both-slow ]; then
    check "HAZARD: r2 was promoted, and it never had the row" "Orchestrator chose the replica that had APPLIED more, not the one that had RECEIVED more" "promoted replica" $new r2
-   check "HAZARD: the new primary lacks row 701" "the client was promised it" "rows with id=701 on the new primary" "$(rows r2 701)" 0
+   check "HAZARD: the new primary lacks row 701" "the client was promised it" "rows with id=701 on the new primary" "$([ $new = nobody ] || rows $new 701)" 0
    if [ $build = proxysql ]; then
       [ $c = broken ] && want=r1-relay-log || want=r1-table
       check "r1 still has the row" "ProxySQL's version left r1's copy alone, so a person can still get the row back" "where row 701 is" "$where" $want
