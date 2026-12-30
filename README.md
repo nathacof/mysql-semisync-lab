@@ -92,7 +92,7 @@ commit 63daf1c3.
 
 ## A log tailer for the multi-region experiments
 
-[`binlogsrv/`](binlogsrv/) holds three patches for PlanetScale's archived binlog server, and a script that builds it with and
+[`binlogsrv/`](binlogsrv/) holds four patches for PlanetScale's archived binlog server, and a script that builds it with and
 without them. Nobody maintains them. The experiments that use it aren't in this repo yet.
 
 ## What this lab can't tell you

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the binlog server twice, from pinned versions: as published, and with the three patches in this folder.
+# Builds the binlog server twice, from pinned versions: as published, and with the four patches in this folder.
 #   bash build.sh          build both into build/binlogsrv/ at the top of the lab
 #   bash build.sh --test   also run the test that comes with each patch
 # Nothing is installed. The first run downloads the sources and their Go modules.
@@ -18,7 +18,9 @@ got=$(cd published && go list -m -f '{{.Version}}' vitess.io/vitess)
 rm -rf patched vitess; cp -r published patched
 cp -r "$(cd published && go list -m -f '{{.Dir}}' vitess.io/vitess)" vitess; chmod -R u+w vitess
 patch -s --fuzz=0 -d vitess -p1 <"$HERE/1-vitess-semi-sync-ack-sequence.patch"
-for p in "$HERE"/[23]-*.patch; do patch -s --fuzz=0 -d patched -p1 <"$p"; done
+for p in 2-binlogsrv-errant-gtid-owned 2b-binlogsrv-answer-gtid-owned 3-binlogsrv-serve-bind-address; do
+   patch -s --fuzz=0 -d patched -p1 <"$HERE/$p.patch"
+done
 (cd patched && go mod edit -replace vitess.io/vitess=../vitess && go build -o "$OUT/binlogsrv-patched" ./cmd/binlogsrv)
 echo "Built: $OUT/binlogsrv (as published) and $OUT/binlogsrv-patched"
 
