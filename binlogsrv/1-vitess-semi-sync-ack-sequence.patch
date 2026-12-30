@@ -1,0 +1,121 @@
+mysql: follow the packet sequence around a semi-sync ACK
+
+A MySQL source restarts its packet numbers after it sends a binlog event
+that requests a semi-sync ACK. The next event is packet number 1, whether
+or not the ACK has arrived.
+
+Until now the client only reset its number in SendSemiSyncAck. If the ACK
+is sent from another goroutine than the one that reads the events, the
+next event can be read first, and the read fails with "invalid sequence".
+
+Reset the number where the event is read, and send the ACK without using
+the connection's sequence number or ephemeral buffer.
+
+diff -ruN a/go/mysql/replication.go b/go/mysql/replication.go
+--- a/go/mysql/replication.go
++++ b/go/mysql/replication.go
+@@ -75,6 +75,12 @@
+ 	if buf[0] != semiSyncIndicator {
+ 		return buf, false, vterrors.Errorf(vtrpc.Code_FAILED_PRECONDITION, "semi sync indicator expected, but not found")
+ 	}
++	if buf[1] == semiSyncAckRequested {
++		// The source restarts its packet numbers right after an event that requests an ACK: the next
++		// event is packet number 1, whether or not our ACK has arrived. We follow it here, in the
++		// goroutine that reads the events, because the ACK can be sent later and from another one.
++		c.sequence = 1
++	}
+ 	return buf[2:], buf[1] == semiSyncAckRequested, nil
+ }
+ 
+@@ -110,16 +116,21 @@
+ // SendSemiSyncAck sends an ACK to the source, in response to binlog events
+ // the source has tagged with a SEMI_SYNC_ACK_REQ
+ // see https://dev.mysql.com/doc/internals/en/semi-sync-ack-packet.html
++//
++// It does not use c.sequence or the ephemeral buffer, so it is safe to call while another goroutine
++// is reading binlog events from the same connection. The ACK is always packet number 0.
+ func (c *Conn) SendSemiSyncAck(binlogFilename string, binlogPos uint64) error {
+-	c.sequence = 0
+ 	length := 1 + // ComSemiSyncAck
+ 		8 + // binlog-pos
+ 		len(binlogFilename) // binlog-filename
+-	data, pos := c.startEphemeralPacketWithHeader(length)
+-	pos = writeByte(data, pos, ComSemiSyncAck)
++	data := make([]byte, packetHeaderSize+length)
++	data[0] = byte(length)
++	data[1] = byte(length >> 8)
++	data[2] = byte(length >> 16)
++	pos := writeByte(data, packetHeaderSize, ComSemiSyncAck)
+ 	pos = writeUint64(data, pos, binlogPos)
+ 	_ = writeEOFString(data, pos, binlogFilename)
+-	if err := c.writeEphemeralPacket(); err != nil {
++	if _, err := c.conn.Write(data); err != nil {
+ 		return sqlerror.NewSQLErrorf(sqlerror.CRServerGone, sqlerror.SSUnknownSQLState, "%v", err)
+ 	}
+ 	return nil
+diff -ruN a/go/mysql/replication_test.go b/go/mysql/replication_test.go
+--- a/go/mysql/replication_test.go
++++ b/go/mysql/replication_test.go
+@@ -238,3 +238,62 @@
+ 	}
+ 	assert.True(t, reflect.DeepEqual(data, expectedData), "SendSemiSyncAck returned unexpected data:\n%v\nwas expecting:\n%v", data, expectedData)
+ }
++
++// TestSemiSyncAckSequence verifies that the reader follows the source's packet numbers around an event that
++// requests an ACK, no matter when the ACK is sent. The source restarts its numbers after such an event, without
++// waiting for the ACK.
++func TestSemiSyncAckSequence(t *testing.T) {
++	event := func(t *testing.T, c *Conn, sequence uint8, ackRequested byte) {
++		c.sequence = sequence
++		data, pos := c.startEphemeralPacketWithHeader(4)
++		copy(data[pos:], []byte{OKPacket, semiSyncIndicator, ackRequested, 'e'})
++		require.NoError(t, c.writeEphemeralPacket())
++	}
++	read := func(t *testing.T, c *Conn) bool {
++		data, err := c.ReadPacket()
++		require.NoError(t, err)
++		buf, ackRequested, err := c.AnalyzeSemiSyncAckRequest(data[1:])
++		require.NoError(t, err)
++		require.Equal(t, []byte{'e'}, buf)
++		return ackRequested
++	}
++
++	for _, tc := range []struct {
++		name     string
++		ackAfter int // send the ACK after reading this many more events
++	}{
++		{"ack before the next event", 0},
++		{"ack after the next event", 1},
++		{"ack after two more events", 2},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			_ = utils.LeakCheckContext(t)
++			listener, sConn, cConn := createSocketPair(t)
++			defer func() {
++				listener.Close()
++				sConn.Close()
++				cConn.Close()
++			}()
++			cConn.ExpectSemiSyncIndicator = true
++			cConn.sequence = 5
++
++			event(t, sConn, 5, semiSyncAckRequested)
++			event(t, sConn, 1, 0)
++			event(t, sConn, 2, 0)
++			event(t, sConn, 3, 0)
++
++			require.True(t, read(t, cConn))
++			for i := range 3 {
++				if i == tc.ackAfter {
++					require.NoError(t, cConn.SendSemiSyncAck("binlog.000001", 4))
++				}
++				require.False(t, read(t, cConn))
++			}
++
++			sConn.sequence = 0
++			data, err := sConn.ReadPacket()
++			require.NoError(t, err)
++			require.EqualValues(t, ComSemiSyncAck, data[0])
++		})
++	}
++}

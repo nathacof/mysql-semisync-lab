@@ -1,0 +1,128 @@
+replica: count gtid_owned when looking for errant transactions
+
+With semi-sync, a transaction that waits for an ACK is in the source's
+binary log, and may already be in ours, but it is not in gtid_executed
+yet. If the replica reconnects at that moment, it takes that transaction
+for an errant one and stops for good. The source then waits for an ACK
+that never comes.
+
+Count gtid_owned as well, as MySQL does when a replica connects.
+
+diff --git a/pkg/topology/replica.go b/pkg/topology/replica.go
+index 4e17c36..1e461fb 100644
+--- a/pkg/topology/replica.go
++++ b/pkg/topology/replica.go
+@@ -5,6 +5,7 @@ import (
+ 	"context"
+ 	"errors"
+ 	"fmt"
++	"regexp"
+ 	"strconv"
+ 	"sync"
+ 	"time"
+@@ -32,6 +33,9 @@ var (
+ 	replicationErrors   = stats.NewCounter("ReplicationErrors", "Times replication from source broke with error")
+ )
+ 
++// gtidOwnerThread matches the owner in @@gtid_owned, which looks like uuid:5#23:6#24
++var gtidOwnerThread = regexp.MustCompile(`#\d+`)
++
+ var (
+ 	ErrRequiresReconnectForLogFile = errors.New("dump started at middle of log, reconnect required")
+ 	ErrReplicaAlreadyStarted       = errors.New("replica already started")
+@@ -492,7 +496,20 @@ func (r *Replica) readAndValidateSourceGtidExecuted(ctx context.Context, conn *m
+ 		gtidExecuted = primaryPos.GTIDSet.Union(nextDumpGTIDSet)
+ 	}
+ 
+-	row, err := r.readRow(conn, "select @@GLOBAL.GTID_EXECUTED from dual")
++	// A transaction that is waiting for a semi-sync ACK is in the source's binary log, and may already be in ours,
++	// but it is not in gtid_executed until the ACK arrives. Until then it is in gtid_owned. MySQL counts both when a
++	// replica connects. We read gtid_owned first, so that a transaction that commits in between is in at least one.
++	row, err := r.readRow(conn, "select @@GLOBAL.GTID_OWNED from dual")
++	if err != nil {
++		return err
++	}
++	owned := gtidOwnerThread.ReplaceAllString(row.AsString("@@GLOBAL.GTID_OWNED", ""), "")
++	sourceOwnedPos, err := replication.ParsePosition(replication.Mysql56FlavorID, owned)
++	if err != nil {
++		return vterrors.Wrapf(err, "parsing gtid_owned")
++	}
++
++	row, err = r.readRow(conn, "select @@GLOBAL.GTID_EXECUTED from dual")
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -502,7 +519,7 @@ func (r *Replica) readAndValidateSourceGtidExecuted(ctx context.Context, conn *m
+ 		return vterrors.Wrapf(err, "parsing gtid_executed")
+ 	}
+ 
+-	if sourceGTIDPos.GTIDSet.Contains(gtidExecuted) {
++	if sourceGTIDPos.GTIDSet.Union(sourceOwnedPos.GTIDSet).Contains(gtidExecuted) {
+ 		// No errant GTID: we're good to go.
+ 		return nil
+ 	}
+diff --git a/pkg/topology/replica_test.go b/pkg/topology/replica_test.go
+index 61ced05..63bd1aa 100644
+--- a/pkg/topology/replica_test.go
++++ b/pkg/topology/replica_test.go
+@@ -11,7 +11,10 @@ import (
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
+ 	"vitess.io/vitess/go/mysql"
++	"vitess.io/vitess/go/mysql/fakesqldb"
+ 	"vitess.io/vitess/go/mysql/replication"
++	"vitess.io/vitess/go/sqltypes"
++	"vitess.io/vitess/go/vt/vterrors"
+ )
+ 
+ func createStore(t *testing.T, ctx context.Context) *store.FileStore {
+@@ -119,3 +122,49 @@ func TestSetReplicatingPosition(t *testing.T) {
+ 		assert.Equal(t, rp.String(), found.String())
+ 	}
+ }
++
++func TestReadAndValidateSourceGtidExecuted(t *testing.T) {
++	const uuid = "16b1039f-22b6-11ed-b765-0a43f95f28a3"
++	const otherUUID = "26b1039f-22b6-11ed-b765-0a43f95f28a3"
++
++	for _, tc := range []struct {
++		name     string
++		executed string
++		owned    string
++		ours     string
++		errant   bool
++	}{
++		{"behind the source", uuid + ":1-10", "", uuid + ":1-9", false},
++		{"waiting for our ACK", uuid + ":1-10", uuid + ":11#23", uuid + ":1-11", false},
++		{"several waiting for our ACK", uuid + ":1-10", uuid + ":11#23:12#24:13#25", uuid + ":1-13", false},
++		{"waiting, with two source UUIDs", uuid + ":1-10", uuid + ":11#23,\n" + otherUUID + ":1#24", uuid + ":1-11," + otherUUID + ":1", false},
++		{"errant, nothing waiting", uuid + ":1-10", "", uuid + ":1-11", true},
++		{"errant, another transaction waiting", uuid + ":1-10", uuid + ":11#23", uuid + ":1-12", true},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			ctx := context.Background()
++			fileStore := createStore(t, ctx)
++			defer os.RemoveAll(fileStore.DataDir()) //nolint:errcheck
++			require.NoError(t, fileStore.WritePrimaryPositionFile(tc.ours))
++
++			db := fakesqldb.New(t)
++			defer db.Close()
++			db.AddQuery("select @@GLOBAL.GTID_EXECUTED from dual", sqltypes.MakeTestResult(sqltypes.MakeTestFields("@@GLOBAL.GTID_EXECUTED", "varchar"), tc.executed))
++			owned := sqltypes.MakeTestResult(sqltypes.MakeTestFields("@@GLOBAL.GTID_OWNED", "varchar"))
++			owned.Rows = [][]sqltypes.Value{{sqltypes.NewVarChar(tc.owned)}}
++			db.AddQuery("select @@GLOBAL.GTID_OWNED from dual", owned)
++			params := db.ConnParams()
++			conn, err := mysql.Connect(ctx, params)
++			require.NoError(t, err)
++			defer conn.Close()
++
++			r := NewReplica(&base.Config{}, fileStore, nil, nil)
++			err = r.readAndValidateSourceGtidExecuted(ctx, conn)
++			if tc.errant {
++				require.Equal(t, ErrErrantGTID, vterrors.UnwrapAll(err))
++			} else {
++				require.NoError(t, err)
++			}
++		})
++	}
++}

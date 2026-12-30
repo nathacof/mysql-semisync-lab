@@ -1,0 +1,154 @@
+source: add --mysql_serve_bind_address
+
+binlogsrv always serves the MySQL protocol on 127.0.0.1, so a replica on
+another host cannot connect to it. Make the address a flag. The default
+stays 127.0.0.1.
+
+diff --git a/README.md b/README.md
+index 169df7c..7b287e1 100644
+--- a/README.md
++++ b/README.md
+@@ -598,6 +598,7 @@ Notes about the `binlogsrv` flags:
+ - `source_heartbeat_interval` suggests to the replication source to deliver heartbeats at given interval. It is similar to MySQL's `CHANGE REPLICATION SOURCE TO ... SOURCE_HEARTBEAT_PERIOD=...`
+ - `auto_start_replica` starts replication upon startup. By default `binlogsrv` does not auto-start replication.
+ - `data_dir`: local path where `binlogsrv` stores binary logs and other replication state files. Must exist upon startup. Does not get created by the process.
++- `mysql_serve_bind_address`: address where `binlogsrv` serves the MySQL protocol. Default: `127.0.0.1`, which accepts replicas from the same host only. Use `0.0.0.0` to accept replicas from other hosts.
+ - `mysql_serve_port`: port where `binlogsrv` serves the MySQL protocol, and where replicas should connect to, to get replication stream.
+ - `auto_start_server`: starts serving on the above port upon startup. By default `binlogsrv` does not auto-start serving.
+ - `port`: HTTP API port for serving admin API.
+diff --git a/pkg/base/config.go b/pkg/base/config.go
+index bc66ffa..3af9aba 100644
+--- a/pkg/base/config.go
++++ b/pkg/base/config.go
+@@ -25,7 +25,8 @@ var (
+ 	vitessShard             = flag.String("shard", "", "optional: vitess shard name")
+ 	tabletPath              = flag.String("tablet_path", "", "optional: vitess tablet alias")
+ 
+-	mysqlServePort = flag.Int("mysql_serve_port", 0, "MySQL serve port")
++	mysqlServePort        = flag.Int("mysql_serve_port", 0, "MySQL serve port")
++	mysqlServeBindAddress = flag.String("mysql_serve_bind_address", "127.0.0.1", "Address to serve MySQL on. Use 0.0.0.0 to accept replicas from other hosts")
+ 
+ 	serverId               = flag.Int("server_id", 0, "server_id to identify with (default: randomly generated)")
+ 	dataDir                = flag.String("data_dir", "", "data directory for storing binary logs")
+@@ -73,6 +74,8 @@ type Config struct {
+ 	VtConfig VitessConfig
+ 
+ 	MySQLServePort int
++	// MySQLServeBindAddress is the address binlogsrv listens on for replicas
++	MySQLServeBindAddress string
+ 
+ 	ServerId                 int
+ 	DataDir                  string
+@@ -124,7 +127,8 @@ func NewConfig() (*Config, error) {
+ 			Alias:                   *tabletPath,
+ 		},
+ 
+-		MySQLServePort: *mysqlServePort,
++		MySQLServePort:        *mysqlServePort,
++		MySQLServeBindAddress: *mysqlServeBindAddress,
+ 
+ 		ServerId:                 *serverId,
+ 		DataDir:                  *dataDir,
+diff --git a/pkg/binlogsrv/binlogsrv.go b/pkg/binlogsrv/binlogsrv.go
+index a50af65..2ef7ff0 100644
+--- a/pkg/binlogsrv/binlogsrv.go
++++ b/pkg/binlogsrv/binlogsrv.go
+@@ -162,7 +162,7 @@ func (s *BinlogSrv) setup(cfg *base.Config) (err error) {
+ 	}
+ 
+ 	s.replica = topology.NewReplica(cfg, s.fileStore, s.eventStore, s.requestTopoRead)
+-	s.mysqlServer = topology.NewSource(env, cfg.ConnParams(), cfg.MySQLServePort, cfg.ValidateChecksum, s, s.fileStore, s.eventStore)
++	s.mysqlServer = topology.NewSource(env, cfg.ConnParams(), cfg.MySQLServeBindAddress, cfg.MySQLServePort, cfg.ValidateChecksum, s, s.fileStore, s.eventStore)
+ 
+ 	s.httpServer = http.NewServer(ctx, s)
+ 	s.httpServer.RegisterHandlers()
+diff --git a/pkg/topology/source.go b/pkg/topology/source.go
+index 8a07929..1ac4033 100644
+--- a/pkg/topology/source.go
++++ b/pkg/topology/source.go
+@@ -20,9 +20,10 @@ import (
+ )
+ 
+ type Source struct {
+-	mysqlUser      string
+-	mysqlPass      string
+-	mysqlServePort int
++	mysqlUser             string
++	mysqlPass             string
++	mysqlServePort        int
++	mysqlServeBindAddress string
+ 
+ 	listener *mysql.Listener
+ 	handler  *Handler
+@@ -34,6 +35,7 @@ type Source struct {
+ func NewSource(
+ 	env *vtenv.Environment,
+ 	connParams *mysql.ConnParams,
++	mysqlServeBindAddress string,
+ 	mysqlServePort int,
+ 	validateChecksum bool,
+ 	binlogService service.BinlogService,
+@@ -41,9 +43,10 @@ func NewSource(
+ 	eventStore *events.Store,
+ ) *Source {
+ 	return &Source{
+-		mysqlUser:      connParams.Uname,
+-		mysqlPass:      connParams.Pass,
+-		mysqlServePort: mysqlServePort,
++		mysqlUser:             connParams.Uname,
++		mysqlPass:             connParams.Pass,
++		mysqlServePort:        mysqlServePort,
++		mysqlServeBindAddress: mysqlServeBindAddress,
+ 
+ 		handler: NewHandler(env, binlogService, fileStore, eventStore, validateChecksum),
+ 	}
+@@ -109,7 +112,7 @@ func (s *Source) Start(ctx context.Context) error {
+ 				return
+ 			}
+ 		}
+-		log.Infof("serving MySQL clients on port %d", s.mysqlServePort)
++		log.Infof("serving MySQL clients on %s port %d", s.mysqlServeBindAddress, s.mysqlServePort)
+ 		s.listener.Accept()
+ 	}()
+ 	return nil
+@@ -138,8 +141,7 @@ func (s *Source) createListener() (err error) {
+ 	authServer := mysql.NewAuthServerStatic("", jsonConfig, 0)
+ 
+ 	// Create the listener.
+-	mysqlServerBindAddress := "127.0.0.1"
+-	listenAddr := net.JoinHostPort(mysqlServerBindAddress, fmt.Sprintf("%v", s.mysqlServePort))
++	listenAddr := net.JoinHostPort(s.mysqlServeBindAddress, fmt.Sprintf("%v", s.mysqlServePort))
+ 	listener, err := mysql.NewListener("tcp", listenAddr, authServer, s.handler, 0, 0, false, false, 0, 0, false)
+ 	if err != nil {
+ 		return err
+diff --git a/pkg/topology/source_test.go b/pkg/topology/source_test.go
+new file mode 100644
+index 0000000..850927b
+--- /dev/null
++++ b/pkg/topology/source_test.go
+@@ -0,0 +1,25 @@
++package topology
++
++import (
++	"net"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++	"vitess.io/vitess/go/mysql"
++	"vitess.io/vitess/go/vt/vtenv"
++)
++
++func TestServeBindAddress(t *testing.T) {
++	for _, address := range []string{"127.0.0.1", "0.0.0.0"} {
++		t.Run(address, func(t *testing.T) {
++			// Port 0: the operating system picks a free one
++			s := NewSource(vtenv.NewTestEnv(), &mysql.ConnParams{}, address, 0, false, nil, nil, nil)
++			require.NoError(t, s.createListener())
++			defer s.listener.Close()
++
++			host, _, err := net.SplitHostPort(s.listener.Addr().String())
++			require.NoError(t, err)
++			require.Equal(t, address == "0.0.0.0", net.ParseIP(host).IsUnspecified())
++		})
++	}
++}

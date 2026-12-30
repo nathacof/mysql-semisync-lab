@@ -90,6 +90,11 @@ Run a script without a mode, and it lists the modes it has.
 The scripts with `orc` in their name build and run [Orchestrator](https://github.com/percona/orchestrator) at
 commit 63daf1c3.
 
+## A log tailer for the multi-region experiments
+
+[`binlogsrv/`](binlogsrv/) holds three patches for PlanetScale's archived binlog server, and a script that builds it with and
+without them. Nobody maintains them. The experiments that use it aren't in this repo yet.
+
 ## What this lab can't tell you
 
 - Everything runs on one machine. Killing a process is not a power cut, and `netsim.py` and `delay.py` are
@@ -117,4 +122,4 @@ Open an issue with the log of your run. If it shows that a post is wrong, the po
 Everything here is my own opinion, and is not associated with any current or former employer.
 MySQL is a trademark of Oracle. This project isn't affiliated with Oracle.
 
-[MIT license](LICENSE)
+[MIT license](LICENSE), except the patches in `binlogsrv/`, which are under the [Apache License 2.0](binlogsrv/LICENSE)
