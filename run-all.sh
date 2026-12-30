@@ -33,7 +33,7 @@ steps_for() {
            modes 16-evidence-gaps.sh hook-ampersand
            modes 21-orc-backlog.sh wait nowait limit ;;
       301) modes 10-orc-raft.sh elsewhere colocated no-majority two-nodes-host two-nodes-peer two-servers
-           modes 11-orc-raft-fence.sh none none-async default-timeout sql kill leader-loss agent-crash majority-lost offhost offhost-async ;;
+           modes 11-orc-raft-fence.sh none none-async default-timeout sql kill kill-late leader-loss agent-crash majority-lost offhost offhost-async ;;
       302) echo "experiments/17-ratchet.sh" ;;
       303) modes 19-write-burst.sh async default braked applier
            modes 20-batch-size.sh onebig batches ;;

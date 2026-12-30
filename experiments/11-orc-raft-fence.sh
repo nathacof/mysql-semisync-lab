@@ -2,10 +2,11 @@
 # The primary's host is cut off from the network but everything on it still
 # runs. Can its disconnected raft member fence the primary?
 # The offhost modes move every orchestrator node off the primary's host.
-# Usage: 11-orc-raft-fence.sh none|none-async|default-timeout|sql|kill|leader-loss|agent-crash|majority-lost|offhost|offhost-async
+# Usage: 11-orc-raft-fence.sh none|none-async|default-timeout|sql|kill|kill-late|leader-loss|agent-crash|majority-lost|offhost|offhost-async
 # SOURCE_TIMEOUT (default-timeout only, default DEFAULT = 10000 milliseconds): set it to
 #   4294967295 to check that the mode can fail.
-# GRACE=seconds (default 3): how long the watchdog tolerates an unhealthy member.
+# GRACE=seconds (default 3, or 20 for kill-late): how long the watchdog tolerates an unhealthy member.
+#   kill-late must fail with GRACE=3, because the fence then wins.
 # WAIT=seconds (default 10): how long orchestrator waits before promoting.
 # NET=seconds (default 4): replica_net_timeout on the replicas (MySQL default 60).
 # DELETES AND REBUILDS the sandbox when it ends.
@@ -13,6 +14,7 @@ source "$(dirname "$0")/lib.sh"
 source "$(dirname "$0")/orc-lib.sh"
 source "$(dirname "$0")/raft-lib.sh"
 mode=${1:-}
+[ "$mode" != kill-late ] || GRACE=${GRACE:-20}
 GRACE=${GRACE:-3}
 WAIT=${WAIT:-10}
 NET=${NET:-4}
@@ -22,12 +24,13 @@ case $mode in
    default-timeout) title="Partition with the semi-sync timeout at MySQL's default" ;;
    sql)           title="Partition; the watchdog fences with SET GLOBAL super_read_only" ;;
    kill)          title="Partition; the watchdog fences by killing mysqld" ;;
+   kill-late)     title="Partition; the watchdog kills mysqld, but only after the promotion delay" ;;
    leader-loss)   title="Must NOT fire: an ordinary raft election" ;;
    agent-crash)   title="False positive: only orchestrator on the primary's host crashes" ;;
    majority-lost) title="False positive: the other two orchestrator nodes are lost" ;;
    offhost)       RAFT_OFFHOST=1 title="Orchestrator on its own hosts; the primary's host is cut off" ;;
    offhost-async) RAFT_OFFHOST=1 title="Orchestrator on its own hosts; cut-off primary had fallen back to asynchronous" ;;
-   *) die "usage: $0 none|none-async|default-timeout|sql|kill|leader-loss|agent-crash|majority-lost|offhost|offhost-async" ;;
+   *) die "usage: $0 none|none-async|default-timeout|sql|kill|kill-late|leader-loss|agent-crash|majority-lost|offhost|offhost-async" ;;
 esac
 watchdog=kill; [ $mode != sql ] || watchdog=sql
 case $mode in none*|offhost*|default-timeout) watchdog=off ;; esac
@@ -51,6 +54,7 @@ if [ $watchdog != off ]; then
 fi
 act p "INSERT INTO lab.t VALUES (1100)"
 fenced_at() { sed -n 's/^FENCE done \([0-9.]*\).*/\1/p' "$RAFT/watchdog.log"; }
+fenced_at_known() { [ -n "$(fenced_at)" ]; }
 primary_up() { p 'SELECT 1' >/dev/null 2>&1; }
 up() { primary_up && echo yes || echo no; }
 
@@ -185,5 +189,28 @@ majority-lost)
       finish "Killing mysqld fenced the old primary before the new one opened." \
          "The order rests on ${GRACE} seconds + detection staying below the promotion delay; nothing enforces it." \
          "A hung host, or a dead watchdog, cannot fence itself: external STONITH is still needed." ;;
+   kill-late)
+      looks=0 gap=no
+      end=$((SECONDS + GRACE + 30))
+      while [ $SECONDS -lt $end ] && ro=$(p 'SELECT @@global.read_only' 2>/dev/null); do
+         looks=$((looks + 1))
+         [ "$ro" = 0 ] && writable $new || gap=yes
+         sleep 0.2
+      done
+      check "HAZARD: two servers are writable at once" "the promotion did not wait for the fence" \
+         "@@read_only was 0 on the old primary and on $new, every time we looked until the kill" \
+         "$([ $looks -gt 0 ] && [ $gap = no ] && echo yes || echo no)" yes
+      wait_until 5 fenced_at_known
+      at=$(fenced_at)
+      check "The late fence did stop the old primary" "the overlap has an end, so it can be measured" "primary answers queries" "$(up)" no
+      note "TIMING: new primary writable $(secs $start $opened)s after the cut; old primary killed $([ -n "$at" ] && echo "$(secs $start $at)s; both writable for $(awk -v a="$at" -v b="$opened" 'BEGIN{d=a-b; if (d<0) d=0; printf "%.1f", d}')s" || echo never)"
+      check "The new primary opened before the fence finished" "nothing makes the promotion wait for the fence" \
+         "promotion earlier than fence done" "$(awk -v a="${at:-0}" -v b="$opened" 'BEGIN{print (a>0 && b<a) ? "yes" : "no"}')" yes
+      wait $writer; rc=$?
+      check "The old primary never acknowledged its write" "semi-sync held the commit back while both servers were writable" \
+         "client got an error" "$([ $rc != 0 ] && echo yes || echo no)" yes
+      check "The acknowledged row survived" "the client was told it committed" "rows with id=1100 on $new" "$(rows $new 1100)" 1
+      finish "A fence slower than the promotion delay leaves two writable servers, and nothing notices." \
+         "Only semi-sync kept the old primary from telling a client OK in that time." ;;
    esac ;;
 esac
