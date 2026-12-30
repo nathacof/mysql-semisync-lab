@@ -4,6 +4,8 @@
 /logs/
 /mysql/
 /orc/
+/parsersql-run/
+/parsersql-servers/
 /raft/
 /results/
 /sandboxes/

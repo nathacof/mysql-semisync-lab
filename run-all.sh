@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the experiments behind one or more posts, one after another.
-# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|timings]...
-# Without a post number it runs every group except timings, which takes 20 minutes by itself.
+# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|parsersql|timings]...
+# Without a post number it runs 101 to 303. Name the others: timings takes 20 minutes, and parsersql downloads four servers.
 # DELETES AND REBUILDS the lab sandbox. Do not use the lab while it runs.
 # Each step gets its own log, plus one summary log for the run.
 # STEP_TIMEOUT=seconds (default 900) stops a step that hangs.
@@ -10,7 +10,7 @@ LAB_LOG=none; source "$(dirname "$0")/env.sh"; unset LAB_LOG
 LABDIR=$LAB LOGS=$LOG_DIR
 STEP_TIMEOUT=${STEP_TIMEOUT:-900}
 POSTS="101 102 103 201 202 203 301 302 303"
-usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|timings]..." >&2; exit 2; }
+usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|parsersql|timings]..." >&2; exit 2; }
 
 # post -> "script mode" per line
 steps_for() {
@@ -37,6 +37,7 @@ steps_for() {
       302) echo "experiments/17-ratchet.sh" ;;
       303) modes 19-write-burst.sh async default braked applier
            modes 20-batch-size.sh onebig batches ;;
+      parsersql) modes 30-parsersql.sh typo mysql-8.4 mysql-9.7 percona-8.0 mariadb-10.11 ;;
       timings) echo "experiments/18-orc-timings.sh" ;;
    esac
 }
@@ -45,7 +46,7 @@ list= groups=()
 for a in "$@"; do
    case $a in
       --list) list=1 ;;
-      101|102|103|201|202|203|301|302|303|timings) groups+=("$a") ;;
+      101|102|103|201|202|203|301|302|303|parsersql|timings) groups+=("$a") ;;
       *) usage ;;
    esac
 done

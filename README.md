@@ -1,6 +1,7 @@
 # MySQL semi-sync lab
 
 One primary and two replicas on your Linux machine, and 21 experiments that break them on purpose.
+One more, experiment 30, is about reading a server's log from Python, and starts its own servers.
 This is the lab behind the semi-sync series on [Nate's Notes](https://nathan.coffield.me/). Every claim
 in the posts comes from a script here, so you can check it, or prove it wrong.
 
@@ -86,9 +87,18 @@ Run a script without a mode, and it lists the modes it has.
 | 303 | `19-write-burst.sh` | What does the semi-sync brake do under a write burst? |
 | | `20-batch-size.sh` | Can one large transaction switch semi-sync off? |
 | several | `16-evidence-gaps.sh` | Smaller claims, each tested by itself |
+| the call for testers | `30-parsersql.sh` | Does `parsersql-python` read every entry of a general log? |
 
 The scripts with `orc` in their name build and run [Orchestrator](https://github.com/percona/orchestrator) at
 commit 63daf1c3.
+
+Experiment 30 doesn't use the cluster. It needs Python 3.11 or newer with `venv`, and downloads MySQL 8.4.8 or 9.7.1, Percona Server
+8.0.45 or MariaDB 10.11.20, about 60 to 400 megabytes each. Its `typo` mode needs no server, only g++. Run one server at a time:
+
+```bash
+bash experiments/30-parsersql.sh typo
+bash experiments/30-parsersql.sh mysql-8.4
+```
 
 ## A log tailer for the multi-region experiments
 
