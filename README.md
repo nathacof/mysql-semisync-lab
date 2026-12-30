@@ -130,13 +130,14 @@ Start them by name, such as `bash experiments/25-takeover.sh not-stopped`, or wi
 |---|---|
 | `RUNS=3` | runs it three times, and prints the median of each number |
 | `BREAK=link` | makes one link too fast. The run must refuse to start |
-| `BREAK=nofault` | experiments 22, 25 and 26: leaves the fault out. The run must end in `FAILURES` |
+| `BREAK=nofault` | experiments 22 and 26, and the modes of 25 that kill a server: leaves the fault out. The run must end in `FAILURES` |
 | `BREAK=norecover` | `25-takeover.sh primary-dies`: nobody asks the log tailers. It must end in `FAILURES` |
 | `BREAK=near` | experiment 24, `far-replica`, `stretched` or `five`: puts every server in one region. It must end in `FAILURES` |
 | `NET=netem`, `NET=relay` | choose how the delays are made |
 
 The lines that start with `NUMBER` are measured and not judged. They depend on your machine.
 `experiments/net/test_net.sh` tests the networks alone, in 20 seconds and without a database.
+`experiments/net/test_load.sh` tests that the load stops when an experiment says stop.
 
 ## A log tailer for the multi-region experiments
 

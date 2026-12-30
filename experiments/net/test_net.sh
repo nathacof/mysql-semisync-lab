@@ -29,8 +29,7 @@ check "The link carries 2 megabytes per second" "experiment 23 depends on a slow
 set_links 1 2 speed=0; v=$(speed_between 2 1 60000000)
 check "Without the cap it is fast again" "the cap has to come off" "$v bytes per second is more than 50 million" "$(yesno is "$v > 50000000")" yes
 step "Lose packets"
-resent() { on 1 awk '/^Tcp:/ { if (n++) print $(k); else for (i = 1; i <= NF; i++) if ($i == "RetransSegs") k = i }' /proc/net/snmp; }
-set_links 1 2 loss=5; r=$(resent); v=$(speed_between 2 1 10000000); r=$(($(resent) - r))
+set_links 1 2 loss=5; r=$(resent 1); v=$(speed_between 2 1 10000000); r=$(($(resent 1) - r))
 check "5 percent loss makes the sender repeat itself" "that is what a lossy zone does" "it sent $r pieces again, more than 10" "$(yesno [ $r -gt 10 ])" yes
 set_links 1 2 loss=100
 check "100 percent loss is a cut" "experiment 26 cuts a region off like this" "1 can connect to 2" "$(yesno reach 1 2 5555)" no
@@ -44,4 +43,5 @@ check "Server 3 still reaches itself" "a primary that is cut off keeps its own c
 node_up 3
 check "Server 3 is back" "experiment 22 gives a stale server its network back" "1 can connect to 3 within 10 seconds" "$(for n in $(seq 5); do reach 1 3 5555 && break; done; yesno reach 1 3 5555)" yes
 peers_down
+check "The small programs are gone" "one that stays keeps the port" "1 can connect to 1" "$(yesno reach 1 1 5555)" no
 finish "The networks do what the experiments ask. Delays were made by: $NET."

@@ -75,8 +75,7 @@ step "$what"
 sent=$(bytes_sent 1) elected=
 writable() { local i; for i in "$@"; do [ "$(quick $i 3 'SELECT @@super_read_only')" != 0 ] || return 0; done; return 1; }
 if [ "${BREAK:-}" = nofault ]; then note "nothing is done"; else case $fault in
-   zone-lost) note "kill -9 server 3"; kill_process 3
-      check "Server 3 is gone" "the fault has to be real" "server 3 answers" "$(yesno quick 3 2 'SELECT 1')" no ;;
+   zone-lost) note "kill -9 server 3"; kill_process 3 ;;
    cut-off) note "server 1 loses its network. Its clients are on the same machine, and still reach it"; node_down 1 ;;
    slow-zone) note "every packet to and from server 3 takes 10 milliseconds"; set_links 3 "1 2" delay=10 ;;
    lossy-zone) note "5 of every 100 packets to and from server 3 are dropped"; set_links 3 "1 2" loss=5 ;;
@@ -85,8 +84,15 @@ if [ "${BREAK:-}" = nofault ]; then note "nothing is done"; else case $fault in
 esac; fi
 case $fault in cut-off) cut=1 ;; stale) cut=3 ;; *) cut= ;; esac
 [ -z "$cut" ] || check "Server $cut can't be reached" "the fault has to be real" "server 2 can connect to server $cut" "$(yesno reach 2 $cut 3306)" no
+[ $fault != zone-lost ] || check "Server 3 is gone" "the fault has to be real" "server 3 answers" "$(yesno quick 3 2 'SELECT 1')" no
+if [ $fault = slow-zone ]; then
+   peers_up; t=$(on 2 python3 "$NETDIR/peer.py" rtt 5555 10.9.0.2 10.9.0.3); peers_down
+   check "Server 3 is slow to answer" "the fault has to be real" "the round trip to it, $t milliseconds, is more than 18" "$(yesno is "${t:-0} > 18")" yes
+fi
+[ $fail = 0 ] || finish
+again=$(resent 1)
 case $fault in
-   bursts) for b in $(seq $((hold / 10))); do for c in 1 2 3 4; do big_write $((b * 10 + c)) 10 & done; sleep 10; done ;;
+   bursts) [ "${BREAK:-}" = nofault ] && sleep $hold || for b in $(seq $((hold / 10))); do for c in 1 2 3 4; do big_write $((b * 10 + c)) 10 & done; sleep 10; done ;;
    cut-off)
       if [ -n "$group" ]; then wait_for $hold writable 2 3 && elected=$(since $start); fi
       while is "$(since $start) < $hold"; do sleep 0.5; done ;;
@@ -99,6 +105,9 @@ case $fault in
    *) sleep $hold ;;
 esac
 end=$(now)
+[ $fault != lossy-zone ] || { again=$(($(resent 1) - again)); check "Packets were lost" "the fault has to be real" "the primary sent $again pieces again, more than 10" "$(yesno [ $again -gt 10 ])" yes; }
+[ $fault != bursts ] || check "The bursts arrived" "the fault has to be real" "large transactions were answered" "$(yesno [ -s "$D/bigacks" ])" yes
+[ $fail = 0 ] || finish
 late=$(tally rate $(add $end -6) $end)
 case $fault in
    zone-lost)

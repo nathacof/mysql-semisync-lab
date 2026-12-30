@@ -142,7 +142,13 @@ start_load() {   # a client notes a key only after the server said OK. One that 
         done ) 2>/dev/null & disown
    done
 }
-stop_load() { touch "$D/stop"; }
+# The clients are killed. Otherwise they would first work through the hundreds of statements that wait in their pipes,
+# and new answers would arrive while we count. Only the clients run with --unbuffered. An answer that isn't noted isn't counted.
+stop_load() {
+   [ $$ = 1 ] || die "stop_load only works inside private_net"
+   touch "$D/stop"
+   while pkill -9 -f -- '--unbuffered$'; do sleep 0.1; done
+}
 tally() { python3 "$NETDIR/tally.py" "$D" "$@"; }
 # big_write ID MEGABYTES [SERVER]: one large transaction
 big_write() {

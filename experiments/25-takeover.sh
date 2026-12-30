@@ -21,6 +21,7 @@ case $mode in
    *) die "usage: $0 primary-dies|primary-and-tailer-die|primary-alive|not-stopped|uninvited-voter" ;;
 esac
 [ "${BREAK:-}" != norecover ] || [ $mode = primary-dies ] || die "BREAK=norecover is for primary-dies"
+[[ ${BREAK:-} != nofault || $mode != primary-alive && $mode != not-stopped ]] || die "$mode has no fault to leave out"
 source "$LABDIR/experiments/regions-lib.sh"
 private_net "$@"
 

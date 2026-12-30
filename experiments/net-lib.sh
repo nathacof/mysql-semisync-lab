@@ -157,9 +157,12 @@ node_up()   { if [ $NET = relay ]; then relay up $1; else ip link set p$1 up; fi
 reach() { on $1 timeout 2 bash -c "exec 3<>/dev/tcp/10.9.0.$2/$3" 2>/dev/null; }   # reach FROM TO PORT
 bytes_sent() { ip -n m$1 -s -j link show eth0 | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["stats64"]["tx"]["bytes"])'; }
 
+# how many pieces server N had to send again, since it started
+resent() { on $1 awk '/^Tcp:/ { if (n++) print $(k); else for (i = 1; i <= NF; i++) if ($i == "RetransSegs") k = i }' /proc/net/snmp; }
+
 peers=()
 peers_up() { local i; for i in $NODES; do on $i python3 "$NETDIR/peer.py" serve 5555 & peers+=($!); done; sleep 0.7; }
-peers_down() { kill "${peers[@]}"; wait "${peers[@]}" 2>/dev/null; peers=(); }
+peers_down() { pkill -f "$NETDIR/peer.py serve"; wait "${peers[@]}" 2>/dev/null; peers=(); }   # by name: $! is only the shell around it
 speed_between() { on $1 python3 "$NETDIR/peer.py" rate 5555 10.9.0.$1 10.9.0.$2 "$3"; }   # speed_between TO FROM BYTES
 check_links() {
    local i j want got bad= w=()
