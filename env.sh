@@ -8,6 +8,7 @@ DBD="${DBD:-$REPO/dbdeployer}"
 DBD_TAG="${DBD_TAG:-v2.5.0}"
 ORC_REPO="${ORC_REPO:-$LAB/build/orchestrator}"
 LOG_DIR="${LOG_DIR:-$LAB/logs}"
+MYSQL_SERIES="${MYSQL_SERIES:-8.4}"      # setup.sh takes the newest release of this series
 BINARIES="$LAB/mysql"
 SANDBOXES="$LAB/sandboxes"
 

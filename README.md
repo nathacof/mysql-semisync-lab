@@ -1,6 +1,7 @@
 # MySQL semi-sync lab
 
-One primary and two replicas on your Linux machine, and 21 experiments that break them on purpose.
+One primary and two replicas on your Linux machine, and 24 experiments that break them on purpose.
+Two of those use MariaDB, and start their own servers.
 This is the lab behind the semi-sync series on [Nate's Notes](https://nathan.coffield.me/). Every claim
 in the posts comes from a script here, so you can check it, or prove it wrong.
 
@@ -85,10 +86,23 @@ Run a script without a mode, and it lists the modes it has.
 | 302 | `17-ratchet.sh` | Can you raise durability step by step, without failing a write? |
 | 303 | `19-write-burst.sh` | What does the semi-sync brake do under a write burst? |
 | | `20-batch-size.sh` | Can one large transaction switch semi-sync off? |
+| the laptop story | `27-orc-who-has-the-row.sh` | After a failover, who still has the row a client was promised? Three versions of Orchestrator |
+| | `28-mariadb-forgets.sh` | When does a MariaDB replica forget what it has received? No failover tool |
+| | `29-orc-mariadb-backlog.sh` | Do received rows survive a failover on MariaDB? |
 | several | `16-evidence-gaps.sh` | Smaller claims, each tested by itself |
 
 The scripts with `orc` in their name build and run [Orchestrator](https://github.com/percona/orchestrator) at
-commit 63daf1c3.
+commit 63daf1c3. Experiment 27 also runs [ProxySQL's version](https://github.com/ProxySQL/orchestrator), 4.32.1, and the last
+release of [the original](https://github.com/openark/orchestrator), 3.2.6. The original can't read MySQL 8.4, so give it 8.0:
+
+```bash
+bash teardown.sh
+MYSQL_SERIES=8.0 bash setup.sh
+MYSQL_SERIES=8.0 bash experiments/27-orc-who-has-the-row.sh broken openark
+```
+
+Experiments 28 and 29 download MariaDB 12.3 or 10.11, about 400 megabytes each, and need about 1 gigabyte of free memory.
+With `BREAK=nofault`, experiments 27 and 29 leave the fault out. Nothing is lost then, so the run must end in `FAILURES`.
 
 ## A log tailer for the multi-region experiments
 
@@ -111,6 +125,7 @@ Tested with MySQL 8.4.2 and 8.4.8 on Ubuntu 24.04 and Pop!_OS 24.04.
 |---|---|
 | `MYSQL_VERSION` | use a version you already unpacked in `mysql/`, instead of the newest 8.4 |
 | `REPO`, `ORC_REPO` | folders that already hold dbdeployer and Orchestrator |
+| `MYSQL_SERIES` | which MySQL to download and use. The default is 8.4 |
 | `LOG_DIR` | where every run is logged. The default is `logs/` |
 
 To keep them, put them in a file named `local.env`, one `NAME=value` per line.

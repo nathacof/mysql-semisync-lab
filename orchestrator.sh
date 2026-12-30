@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
-# Run percona/orchestrator against the lab.
+# Run Orchestrator against the lab.
 # Usage: orchestrator.sh start [--no-semi-sync] | stop | status | build
+# ORC_VERSION=percona (default), proxysql or openark (the original project, which needs MYSQL_SERIES=8.0)
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-ORC_COMMIT="${ORC_COMMIT:-63daf1c3}"
+ORC_VERSION="${ORC_VERSION:-percona}"
+case "$ORC_VERSION" in
+   percona)  url=percona commit=63daf1c3 ;;
+   proxysql) url=ProxySQL commit=eb00eab1 ;;     # v4.32.1
+   openark)  url=openark commit=v3.2.6 ;;        # its last release
+   *) die "unknown ORC_VERSION: $ORC_VERSION" ;;
+esac
+[ "$ORC_VERSION" = percona ] || ORC_REPO="$ORC_REPO-$ORC_VERSION"     # each version in its own folder
+ORC_COMMIT="${ORC_COMMIT:-$commit}"
 ORC="${ORC:-$ORC_REPO/orchestrator}"
 DIR="$LAB/orc"
 PIDFILE="$DIR/orchestrator.pid"
@@ -19,7 +28,7 @@ build() {
    [ -x "$ORC" ] && return
    command -v gcc >/dev/null || die "gcc is needed for SQLite: sudo apt install build-essential"
    command -v go >/dev/null || die "Go is not installed"
-   [ -d "$ORC_REPO/.git" ] || git clone https://github.com/percona/orchestrator.git "$ORC_REPO"
+   [ -d "$ORC_REPO/.git" ] || git clone "https://github.com/$url/orchestrator.git" "$ORC_REPO"
    git -C "$ORC_REPO" switch --detach "$ORC_COMMIT"
    want=$(awk '$1=="go"{print $2; exit}' "$ORC_REPO/go.mod")
    have=$(cd / && GOTOOLCHAIN=local go env GOVERSION); have=${have#go}; have=${have%% *}
@@ -36,7 +45,7 @@ start() {
       --no-semi-sync) priority="" ;;
       *) die "unknown option: $1" ;;
    esac
-   sb=$(ls -d "$SANDBOXES"/rsandbox_8_4_* 2>/dev/null | tail -1) || true
+   sb=${SB:-$(ls -d "$SANDBOXES"/rsandbox_"${MYSQL_SERIES//./_}"_* 2>/dev/null | tail -1)} || true   # SB: servers built by an experiment
    [ -n "$sb" ] || die "no sandbox; run $LAB/setup.sh"
    [ "$("$sb/r1" -u root -BN -e 'SELECT @@report_host')" = 127.0.0.1 ] ||
       die "sandbox predates orchestrator; run teardown.sh and setup.sh"

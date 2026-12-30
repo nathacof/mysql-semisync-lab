@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Run the experiments behind one or more posts, one after another.
-# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|timings]...
-# Without a post number it runs every group except timings, which takes 20 minutes by itself.
+# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|story|story-8.0|timings]...
+# Without a post number it runs 101 to 303. The others have to be named:
+#   timings     takes 20 minutes by itself
+#   story       experiments 27 to 29, about 45 minutes. Downloads MariaDB and builds a second version of Orchestrator
+#   story-8.0   experiment 27 on MySQL 8.0, with the original project's Orchestrator too. Needs MYSQL_SERIES=8.0
 # DELETES AND REBUILDS the lab sandbox. Do not use the lab while it runs.
 # Each step gets its own log, plus one summary log for the run.
 # STEP_TIMEOUT=seconds (default 900) stops a step that hangs.
@@ -10,7 +13,7 @@ LAB_LOG=none; source "$(dirname "$0")/env.sh"; unset LAB_LOG
 LABDIR=$LAB LOGS=$LOG_DIR
 STEP_TIMEOUT=${STEP_TIMEOUT:-900}
 POSTS="101 102 103 201 202 203 301 302 303"
-usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|timings]..." >&2; exit 2; }
+usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|story|story-8.0|timings]..." >&2; exit 2; }
 
 # post -> "script mode" per line
 steps_for() {
@@ -37,6 +40,14 @@ steps_for() {
       302) echo "experiments/17-ratchet.sh" ;;
       303) modes 19-write-burst.sh async default braked applier
            modes 20-batch-size.sh onebig batches ;;
+      story) modes 7-orc-lost-ack.sh error; modes 16-evidence-gaps.sh fail-if-lagging
+           local b c; for b in percona proxysql; do for c in broken slow both-slow; do echo "experiments/27-orc-who-has-the-row.sh $c $b"; done; done
+           echo "experiments/27-orc-who-has-the-row.sh both-slow percona delay"
+           for c in 12.3 10.11; do
+              for b in both-stopped one-running no-gtid; do echo "experiments/28-mariadb-forgets.sh $b $c"; done
+              for b in default wait-120; do echo "experiments/29-orc-mariadb-backlog.sh $b $c"; done
+           done ;;
+      story-8.0) local b c; for b in openark percona proxysql; do for c in broken slow both-slow; do echo "experiments/27-orc-who-has-the-row.sh $c $b"; done; done ;;
       timings) echo "experiments/18-orc-timings.sh" ;;
    esac
 }
@@ -45,11 +56,12 @@ list= groups=()
 for a in "$@"; do
    case $a in
       --list) list=1 ;;
-      101|102|103|201|202|203|301|302|303|timings) groups+=("$a") ;;
+      101|102|103|201|202|203|301|302|303|story|story-8.0|timings) groups+=("$a") ;;
       *) usage ;;
    esac
 done
 [ ${#groups[@]} -gt 0 ] || groups=($POSTS)
+case " ${groups[*]} " in *" story-8.0 "*) [ "$MYSQL_SERIES" = 8.0 ] || [ -n "$list" ] || { echo "ERROR: story-8.0 needs MYSQL_SERIES=8.0" >&2; exit 2; } ;; esac
 steps=()
 for g in "${groups[@]}"; do while read -r s; do steps+=("$s"); done < <(steps_for "$g"); done
 if [ -n "$list" ]; then printf '%s\n' "${steps[@]}"; exit 0; fi

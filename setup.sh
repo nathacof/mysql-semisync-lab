@@ -31,9 +31,9 @@ version="${MYSQL_VERSION:-}"
 if [ -z "$version" ]; then
    mkdir -p "$LAB/downloads" "$BINARIES"
    cd "$LAB/downloads"
-   ls mysql-8.4.*-minimal.tar.xz >/dev/null 2>&1 ||
-      "$DBD" downloads get-by-version 8.4 --newest --minimal
-   tarball=$(ls mysql-8.4.*-minimal.tar.xz | sort -V | tail -1)
+   ls mysql-"$MYSQL_SERIES".*-minimal.tar.xz >/dev/null 2>&1 ||
+      "$DBD" downloads get-by-version "$MYSQL_SERIES" --newest --minimal
+   tarball=$(ls mysql-"$MYSQL_SERIES".*-minimal.tar.xz | sort -V | tail -1)
    version=$(echo "$tarball" | sed -E 's/^mysql-([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
    [ -d "$BINARIES/$version" ] ||
       "$DBD" unpack "$tarball" --sandbox-binary="$BINARIES"

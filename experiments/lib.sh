@@ -1,7 +1,7 @@
 # Shared by the experiment scripts. Source it; do not run it.
 LABDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$LABDIR/env.sh"
-sb=$(ls -d "$SANDBOXES"/rsandbox_8_4_* 2>/dev/null | tail -1)
+sb=$(ls -d "$SANDBOXES"/rsandbox_"${MYSQL_SERIES//./_}"_* 2>/dev/null | tail -1)
 
 p()  { "$sb/p"  -u root -BN -e "$1"; }
 r1() { "$sb/r1" -u root -BN -e "$1"; }

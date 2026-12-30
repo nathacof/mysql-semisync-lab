@@ -9,6 +9,8 @@
 /sandboxes/
 /*-plugin.cnf
 /insert.err
+/mariadb/
+/mariadb-run/
 /ratchet.*
 /.run-*.lock
 __pycache__/
