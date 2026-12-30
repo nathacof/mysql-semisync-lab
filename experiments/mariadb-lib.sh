@@ -38,11 +38,13 @@ mariadb_servers() {
    trap mariadb_stop EXIT
    for n in "$@"; do
       i=$((i + 1))
+      mkdir "$MDIR/$n-tmp"    # its own: a server that starts deletes temporary tables in its tmpdir, and another one may be using them
       cat >"$MDIR/$n.cnf" <<CNF
 [mariadbd]
 user=$user
 basedir=$MB
 datadir=$MDIR/$n-data
+tmpdir=$MDIR/$n-tmp
 socket=$MDIR/$n.sock
 pid-file=$MDIR/$n.pid
 log-error=$MDIR/$n.err
@@ -59,7 +61,7 @@ read-only=$([ $n = p ] && echo OFF || echo ON)
 CNF
       printf '#!/bin/sh\nexec "%s/bin/mariadb" --no-defaults -S "%s/%s.sock" "$@"\n' "$MB" "$MDIR" $n >"$MDIR/$n"
       chmod +x "$MDIR/$n"
-      "$MB/scripts/mariadb-install-db" --no-defaults --user="$user" --basedir="$MB" --datadir="$MDIR/$n-data" \
+      "$MB/scripts/mariadb-install-db" --no-defaults --user="$user" --basedir="$MB" --datadir="$MDIR/$n-data" --tmpdir="$MDIR/$n-tmp" \
          --auth-root-authentication-method=normal --skip-test-db >"$MDIR/$n.install" 2>&1 || { tail -5 "$MDIR/$n.install"; die "server $n did not initialize"; }
       "$MB/bin/mariadbd" --defaults-file="$MDIR/$n.cnf" >/dev/null 2>&1 &
       disown
