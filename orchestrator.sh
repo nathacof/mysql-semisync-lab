@@ -26,6 +26,16 @@ api() { curl -fsS --noproxy '*' "$API/$1"; }
 
 build() {
    [ -x "$ORC" ] && return
+   if [ "$ORC_VERSION" = openark ] && [ "$ORC_COMMIT" = v3.2.6 ]; then
+      # Its go.mod doesn't build with today's Go, so take the project's own release binary.
+      local tar; tar=$(mktemp)
+      curl -fsSL -o "$tar" https://github.com/openark/orchestrator/releases/download/v3.2.6/orchestrator-3.2.6-linux-amd64.tar.gz ||
+         die "could not download orchestrator 3.2.6"
+      echo "688fd3432a014628692a284d9bee06fbab5c7b5704bd3425d580a37b3eb3a9da  $tar" | sha256sum --check --quiet || die "bad checksum: orchestrator 3.2.6"
+      mkdir -p "$ORC_REPO"
+      tar -xzf "$tar" -C "$ORC_REPO" --strip-components=4 ./usr/local/orchestrator; rm -f "$tar"
+      return
+   fi
    command -v gcc >/dev/null || die "gcc is needed for SQLite: sudo apt install build-essential"
    command -v go >/dev/null || die "Go is not installed"
    [ -d "$ORC_REPO/.git" ] || git clone "https://github.com/$url/orchestrator.git" "$ORC_REPO"
