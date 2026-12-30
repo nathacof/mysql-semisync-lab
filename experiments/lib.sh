@@ -3,9 +3,9 @@ LABDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$LABDIR/env.sh"
 sb=$(ls -d "$SANDBOXES"/rsandbox_"${MYSQL_SERIES//./_}"_* 2>/dev/null | tail -1)
 
-p()  { "$sb/p"  -u root -BN -e "$1"; }
-r1() { "$sb/r1" -u root -BN -e "$1"; }
-r2() { "$sb/r2" -u root -BN -e "$1"; }
+p()  { "$sb/p"  -u root -BN -e "$(names "$1")"; }
+r1() { "$sb/r1" -u root -BN -e "$(names "$1")"; }
+r2() { "$sb/r2" -u root -BN -e "$(names "$1")"; }
 
 # ---- output helpers ---------------------------------------------------------
 fail=0 passed=0 failed=0 shown_topology=
@@ -90,7 +90,7 @@ preflight() {
 # Rebuild from scratch. Deletes all sandbox data.
 rebuild() {
    step "Cleanup: rebuild the sandbox for the next experiment (deletes its data)"
-   bash "$LABDIR/teardown.sh" >/dev/null && bash "$LABDIR/setup.sh" >/dev/null ||
+   bash "$LABDIR/teardown.sh" >/dev/null && SEMISYNC_NAMES=new bash "$LABDIR/setup.sh" >/dev/null ||
       die "rebuild failed; run setup.sh by hand to see why"
 }
 

@@ -95,7 +95,8 @@ Run a script without a mode, and it lists the modes it has.
 
 The scripts with `orc` in their name build and run [Orchestrator](https://github.com/percona/orchestrator) at
 commit 63daf1c3. Experiment 27 also runs [ProxySQL's version](https://github.com/ProxySQL/orchestrator), 4.32.1, and the last
-release of [the original](https://github.com/openark/orchestrator), 3.2.6. The original can't read MySQL 8.4, so give it 8.0:
+release of [the original](https://github.com/openark/orchestrator), 3.2.6. The original can't read MySQL 8.4, so give it 8.0. It also knows
+only the older names of the semi-sync settings, so the script first rebuilds the servers with those:
 
 ```bash
 bash teardown.sh

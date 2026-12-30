@@ -12,6 +12,19 @@ MYSQL_SERIES="${MYSQL_SERIES:-8.4}"      # setup.sh takes the newest release tha
 BINARIES="$LAB/mysql"
 SANDBOXES="$LAB/sandboxes"
 
+# The lab uses MySQL's newer semi-sync names. With SEMISYNC_NAMES=old it uses the older ones, which are
+# the only ones that openark/orchestrator 3.2.6 knows. Experiment 27 sets this by itself.
+names() {   # TEXT: the same text, with the names that the servers have
+   local s=$1
+   if [ "${SEMISYNC_NAMES:-new}" = old ]; then
+      s=${s//semi_sync_source_wait_for_replica_count/semi_sync_master_wait_for_slave_count}
+      s=${s//semi_sync_source_wait_no_replica/semi_sync_master_wait_no_slave}
+      s=${s//semi_sync_source/semi_sync_master} s=${s//semi_sync_replica/semi_sync_slave}
+      s=${s//semisync_source.so/semisync_master.so} s=${s//semisync_replica.so/semisync_slave.so}
+   fi
+   printf '%s\n' "$s"
+}
+
 # Log every lab script run. Scripts called by another script share its log.
 if [ -z "${LAB_LOG:-}" ]; then
    mkdir -p "$LOG_DIR"

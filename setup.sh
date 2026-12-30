@@ -90,7 +90,7 @@ opts=(
 )
 [ -z "$plain" ] || opts=(report-host=127.0.0.1)
 args=()
-for o in "${opts[@]}"; do args+=(--my-cnf-options="$o"); done
+for o in "${opts[@]}"; do args+=(--my-cnf-options="$(names "$o")"); done
 
 mkdir -p "$SANDBOXES"
 
@@ -102,6 +102,7 @@ if [ -z "$plain" ]; then
 # Below MySQL 9.2 dbdeployer loads the deprecated plugins. Load the
 # source/replica ones instead, and name the sandbox nodes to match.
 both='plugin-load="rpl_semi_sync_source=semisync_source.so;rpl_semi_sync_replica=semisync_replica.so"'
+both=$(names "$both")
 echo "$both" >"$LAB/source-plugin.cnf"    # both on every node, so a replica
 echo "$both" >"$LAB/replica-plugin.cnf"   # can be promoted
 args+=(--semi-sync --super-read-only-slaves

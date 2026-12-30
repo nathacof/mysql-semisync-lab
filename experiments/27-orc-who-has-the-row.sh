@@ -6,7 +6,8 @@
 #   both-slow  both replicas received the row, and both are about 40 seconds behind
 #   delay      sets DelayMasterPromotionIfSQLThreadNotUpToDate to true. Without it, the default, false
 # openark is the original project's last release, 3.2.6. It can't read MySQL 8.4, so run it with MYSQL_SERIES=8.0
-# (and run setup.sh with the same setting first).
+# (and run setup.sh with the same setting first). It knows only MySQL's older semi-sync names, so the script first
+# rebuilds the servers with those.
 # BREAK=nofault leaves the fault out. No row is lost then, so the run must end in FAILURES.
 # DELETES AND REBUILDS the sandbox when it ends.
 c=${1:-} build=${2:-} setting=${3:-default}
@@ -23,7 +24,8 @@ case $build in
    percona)  export ORC_NAME="percona/orchestrator ${ORC_COMMIT:-63daf1c3}" ;;
    proxysql) export ORC_NAME="ProxySQL/orchestrator ${ORC_COMMIT:-eb00eab1, version 4.32.1}" ;;
    openark)  export ORC_NAME="openark/orchestrator ${ORC_COMMIT:-3.2.6}"
-             [ "$MYSQL_SERIES" = 8.0 ] || die "openark/orchestrator 3.2.6 needs MySQL 8.0: set MYSQL_SERIES=8.0 for setup.sh and for this script" ;;
+             [ "$MYSQL_SERIES" = 8.0 ] || die "openark/orchestrator 3.2.6 needs MySQL 8.0: set MYSQL_SERIES=8.0 for setup.sh and for this script"
+             export SEMISYNC_NAMES=old ;;
    *) die "$usage" ;;
 esac
 case $setting in default) delay=false ;; delay) delay=true ;; *) die "$usage" ;; esac
@@ -38,6 +40,11 @@ Steps:    commit row 701; kill the primary; wait for a new one; then look for th
           in the table and in the relay log.
 TXT
 [ -z "$nofault" ] || note "BREAK=nofault: the fault is left out, so this run must end in FAILURES."
+if [ $build = openark ]; then
+   step "Rebuild the servers with MySQL's older semi-sync names" \
+      "Version 3.2.6 knows only those. With the newer names it promotes a replica, but can't open it for writes."
+   bash "$LABDIR/teardown.sh" >/dev/null && bash "$LABDIR/setup.sh" >/dev/null || die "rebuild failed; run setup.sh by hand to see why"
+fi
 orc_up
 
 # Has NODE received row 701, applied or not?
@@ -67,7 +74,7 @@ act p "INSERT INTO lab.t VALUES (701)"
 check "The client was told that row 701 is safe" "this is the promise that the failover has to keep" "exit code of the INSERT" $? 0
 g=$(p "SELECT GTID_SUBTRACT(@@global.gtid_executed, '$before')" | sed 's/\\n//g')
 sleep 3
-check "Semi-sync was on" "so the promise was made because a replica had received the row" "Rpl_semi_sync_source_status" "$(status p Rpl_semi_sync_source_status)" ON
+check "Semi-sync was on" "so the promise was made because a replica had received the row" "$(names Rpl_semi_sync_source_status)" "$(status p Rpl_semi_sync_source_status)" ON
 check "r1 received the row" "r1 can still deliver it" "row 701 received by r1" "$(received r1)" yes
 check "r1 has not applied it yet" "without this, there is nothing to lose and the test proves nothing" "rows with id=701 on r1" "$(rows r1 701)" 0
 [ $c = both-slow ] && want=yes || want=no
