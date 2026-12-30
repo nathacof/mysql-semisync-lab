@@ -45,8 +45,8 @@ copy with `go mod edit -replace vitess.io/vitess=PATH`.
 
 ## What was tested
 
-`binlogsrv` has its own end-to-end tests. On MySQL 8.0.44, all 28 pass with patches 2, 2b and 3, one run each. Without 2b, 4 of the 28
-fail, starting with the one where a `binlogsrv` follows another. Those runs didn't include patch 1, which has a unit test of its own.
+`binlogsrv` has its own end-to-end tests. On MySQL 8.0.44, all 28 pass with the four patches together, one run each. Without 2b, 4 of the 28
+fail, starting with the one where a `binlogsrv` follows another.
 
 ## License
 
