@@ -4,6 +4,8 @@ peer.py serve PORT                    answer on every address
 peer.py rtt  PORT FROM TO             median round trip of 21 small messages, in milliseconds
 peer.py rate PORT FROM TO BYTES       bytes per second that TO can send to FROM
 """
+import os
+import signal
 import socket
 import sys
 import threading
@@ -30,6 +32,7 @@ def serve(port):
 
 mode, port = sys.argv[1], int(sys.argv[2])
 if mode == "serve":
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))   # so that the shell has nothing to report
     serve(port)
 c = socket.create_connection((sys.argv[4], port), timeout=30, source_address=(sys.argv[3], 0))
 if mode == "rate":

@@ -60,7 +60,7 @@ if [ $mode = uninvited-voter ]; then
    check "Each one waited for the other region" "that shows who said yes" "the median is at least one round trip" "$(yesno is "$median >= $RTT * 0.9")" yes
    step "What would a takeover learn that asks only the two tailers?"
    note "both are dead, so we read the logs they left on disk, which is the best they could ever answer"
-   stop_load; sleep 1
+   stop_load; number "the clients wrote on without a tailer for" "$(since $T)" seconds; sleep 1
    "$B/bin/mysqlbinlog" --no-defaults --base64-output=decode-rows -v "$D"/t2/*.bin "$D"/t3/*.bin 2>"$D/mysqlbinlog.log" | sed -n "s/^###   @1='\(.*\)'$/\1/p" | sort -u >"$D/tailers"
    [ -s "$D/tailers" ] || die "could not read the tailers' logs: $(tail -2 "$D/mysqlbinlog.log")"
    read -r LOST ANSWERED < <(tally missing "$D/tailers")

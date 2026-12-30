@@ -51,15 +51,7 @@ TXT
       [ "${PIPESTATUS[0]}" = 0 ] || bad=$((bad + 1))
    done
    echo; rule; echo "$((RUNS - bad)) of $RUNS runs passed. Each number: every run, then the median"
-   python3 - "$all" <<'P'
-import collections, re, sys
-seen = collections.OrderedDict()
-for line in open(sys.argv[1]):
-    m = re.match(r"   NUMBER  (.*): (-?[0-9.]+)( .*)?$", line)
-    if m: seen.setdefault((m[1], (m[3] or "").strip()), []).append(float(m[2]))
-for (name, unit), v in seen.items():
-    print("   MEDIAN  %s: %s -> %g %s" % (name, ", ".join("%g" % x for x in v), sorted(v)[(len(v) - 1) // 2], unit))
-P
+   python3 "$NETDIR/medians.py" "$all"
    [ $bad = 0 ] && echo "EXPERIMENT PASSED" || echo "FAILURES"
    exit $((bad > 0))
 }

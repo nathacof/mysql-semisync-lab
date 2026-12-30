@@ -61,7 +61,8 @@ if [ $mode = gone ]; then
    esac
    check "Another region accepts writes" "otherwise there is nothing to count" "a new primary" "$([ -n "$NEW" ] && echo yes || echo no)" yes
    [ -n "$NEW" ] || finish
-   number "first write in region ${REGION[$NEW]} after" "$(since $T $WHEN)" seconds
+   number "first write outside region A after" "$(since $T $WHEN)" seconds
+   note "that was in region ${REGION[$NEW]}"
    [ -z "$forced" ] || note "that time includes this script's own waits, and no time for a person to decide"
    count_lost
    case $LAYOUT in
@@ -90,7 +91,8 @@ esac
 while is "$(since $T) < $watch"; do sleep 0.5; done
 end=$(now); stop_load
 late=$(tally count $(add $T 1) $end)
-number "commits region A answered, from 1 to $(since $T $end) seconds after the cut" "$late"
+number "the cut had lasted" "$(since $T $end)" seconds
+number "commits region A answered, from 1 second after the cut" "$late"
 [ -z "$NEW" ] || number "first write outside region A after" "$(since $T $WHEN)" seconds
 case $mode/$LAYOUT in
    */far-replica|*/stretched)
