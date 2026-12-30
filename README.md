@@ -125,7 +125,7 @@ Tested with MySQL 8.4.2 and 8.4.8 on Ubuntu 24.04 and Pop!_OS 24.04.
 |---|---|
 | `MYSQL_VERSION` | use a version you already unpacked in `mysql/`, instead of the newest 8.4 |
 | `REPO`, `ORC_REPO` | folders that already hold dbdeployer and Orchestrator |
-| `MYSQL_SERIES` | which MySQL to download and use. The default is 8.4 |
+| `MYSQL_SERIES` | which MySQL to download and use: 8.4 (the default) or 8.0. You get the newest release that dbdeployer knows, and for 8.0 that is 8.0.33 |
 | `LOG_DIR` | where every run is logged. The default is `logs/` |
 
 To keep them, put them in a file named `local.env`, one `NAME=value` per line.
