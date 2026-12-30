@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Build dbdeployer and deploy 1 primary + 2 replicas with lossless semi-sync.
-# Usage: setup.sh [--plain]
+# Usage: setup.sh [--plain|--fetch]
 #   --plain   ordinary asynchronous replication with GTIDs and MySQL's default settings, to turn
 #             semi-sync on by hand as post 101 does. verify.sh and the experiments need the other one.
+#   --fetch   only download and unpack MySQL, and start nothing. The experiments with private networks
+#             need no more than that.
 set -euo pipefail
-plain=
-case "${1:-}" in "") ;; --plain) plain=1 ;; *) echo "usage: $0 [--plain]" >&2; exit 2 ;; esac
+plain= fetch=
+case "${1:-}" in "") ;; --plain) plain=1 ;; --fetch) fetch=1 ;; *) echo "usage: $0 [--plain|--fetch]" >&2; exit 2 ;; esac
 source "$(dirname "$0")/env.sh"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -73,6 +75,7 @@ for bin in mysqld mysql; do
    [ -z "$missing" ] || die "$bin has missing libraries:
 $missing"
 done
+[ -z "$fetch" ] || { echo "MySQL $version is in $base"; exit 0; }
 
 sandbox="$SANDBOXES/rsandbox_${version//./_}"
 [ ! -d "$sandbox" ] || die "$sandbox exists; run ./teardown.sh first"

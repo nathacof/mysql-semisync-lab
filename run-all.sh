@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Run the experiments behind one or more posts, one after another.
-# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|parsersql|timings]...
-# Without a post number it runs 101 to 303. Name the others: timings takes 20 minutes, and parsersql downloads four servers.
+# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|parsersql|timings]...
+# Without a post number it runs 101 to 303. The others have to be named:
+#   timings            takes 20 minutes by itself
+#   304, 401 to 403    need private networks and 3 gigabytes of free memory. They delete the sandbox first, to make room
+#   304-old            the same, and downloads MySQL 8.0.20
+#   parsersql          downloads four servers
 # DELETES AND REBUILDS the lab sandbox. Do not use the lab while it runs.
 # Each step gets its own log, plus one summary log for the run.
-# STEP_TIMEOUT=seconds (default 900) stops a step that hangs.
+# STEP_TIMEOUT=seconds (default 900, times RUNS) stops a step that hangs. RUNS=3 repeats each step of 304 and 401 to 403.
 set -uo pipefail
 LAB_LOG=none; source "$(dirname "$0")/env.sh"; unset LAB_LOG
 LABDIR=$LAB LOGS=$LOG_DIR
-STEP_TIMEOUT=${STEP_TIMEOUT:-900}
+STEP_TIMEOUT=${STEP_TIMEOUT:-$((900 * ${RUNS:-1}))}
 POSTS="101 102 103 201 202 203 301 302 303"
-usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|parsersql|timings]..." >&2; exit 2; }
+usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|parsersql|timings]..." >&2; exit 2; }
 
 # post -> "script mode" per line
 steps_for() {
@@ -38,6 +42,15 @@ steps_for() {
       303) modes 19-write-burst.sh async default braked applier
            modes 20-batch-size.sh onebig batches ;;
       parsersql) modes 30-parsersql.sh typo mysql-8.4 mysql-9.7 percona-8.0 mariadb-10.11 ;;
+      304) local s; for s in group semisync-1 semisync-2; do modes "22-group-or-semisync.sh $s" zone-lost cut-off slow-zone lossy-zone bursts; done
+           modes "22-group-or-semisync.sh group" stale; modes "22-group-or-semisync.sh semisync-1" stale ;;
+      304-old) modes 23-group-expels-primary.sh old-defaults old-5-seconds current ;;
+      401) modes 24-region-latency.sh alone tailers far-replica stretched "stretched 20" five five-one-leader group-and-copy
+           modes "26-region-lost.sh gone" tailers group-and-copy five five-one-leader ;;
+      402) modes 25-takeover.sh primary-dies primary-and-tailer-die primary-alive not-stopped uninvited-voter ;;
+      403) modes "26-region-lost.sh gone" far-replica stretched
+           modes "26-region-lost.sh cut-off" tailers far-replica stretched five group-and-copy
+           echo "experiments/26-region-lost.sh guess" ;;
       timings) echo "experiments/18-orc-timings.sh" ;;
    esac
 }
@@ -46,7 +59,7 @@ list= groups=()
 for a in "$@"; do
    case $a in
       --list) list=1 ;;
-      101|102|103|201|202|203|301|302|303|parsersql|timings) groups+=("$a") ;;
+      101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|parsersql|timings) groups+=("$a") ;;
       *) usage ;;
    esac
 done
@@ -79,14 +92,20 @@ fresh_sandbox() {
    return 1
 }
 
+# These start their own servers in private networks, and need the memory more than the sandbox does.
+own_servers() { case $1 in experiments/2[2-6]-*) return 0 ;; esac; return 1; }
+sandbox=            # is it there, and fit for use?
+make_room() { local log="$LOGS/dbdeployer-semisync-teardown-$(date -Iseconds).log"; run "$log" teardown.sh && rm -f "$log" || { say "ERROR: could not delete the sandbox; see $log"; return 1; }; }
+
 n=0 bad=0 total=${#steps[@]}
 stopped() { say "INTERRUPTED at step $n of $total. Run: bash $LABDIR/teardown.sh"; exit 130; }
 trap stopped INT TERM
 say "# $total steps on $(uname -n), $(date -Iseconds)"
-fresh_sandbox || exit 1
 for s in "${steps[@]}"; do
    n=$((n + 1))
    read -r script mode <<<"$s"
+   if own_servers "$script"; then [ "$sandbox" = none ] || { make_room || exit 1; sandbox=none; }
+   elif [ "$sandbox" != good ]; then fresh_sandbox || exit 1; sandbox=good; fi
    case $script in *orc*) slug=orchestrator-semisync ;; *) slug=dbdeployer-semisync ;; esac
    sleep 1   # log names have one-second resolution
    log="$LOGS/$slug-$(date -Iseconds).log"
@@ -101,7 +120,7 @@ for s in "${steps[@]}"; do
    echo "$result ($((SECONDS - start))s)"
    echo "$result $s $((SECONDS - start))s $log" >>"$SUMMARY"
    # a failed step may leave the sandbox broken; do not let it spoil the next one
-   if [ "$result" != PASS ] && [ $n -lt $total ]; then fresh_sandbox || exit 1; fi
+   [ "$result" = PASS ] || own_servers "$script" || sandbox=broken
 done
 say "DONE: $((total - bad)) of $total steps passed, $bad failed. Summary: $SUMMARY"
 [ $bad = 0 ]
