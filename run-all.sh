@@ -44,6 +44,7 @@ steps_for() {
       story) modes 7-orc-lost-ack.sh error; modes 16-evidence-gaps.sh fail-if-lagging
            local b c; for b in percona proxysql; do for c in broken slow both-slow; do echo "experiments/27-orc-who-has-the-row.sh $c $b"; done; done
            echo "experiments/27-orc-who-has-the-row.sh both-slow percona delay"
+           modes 31-mysql-remembers.sh both-stopped repointed
            for c in 12.3 10.11; do
               for b in both-stopped one-running no-gtid; do echo "experiments/28-mariadb-forgets.sh $b $c"; done
               for b in default wait-120; do echo "experiments/29-orc-mariadb-backlog.sh $b $c"; done

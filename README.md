@@ -90,6 +90,7 @@ Run a script without a mode, and it lists the modes it has.
 | | `20-batch-size.sh` | Can one large transaction switch semi-sync off? |
 | the laptop story | `27-orc-who-has-the-row.sh` | After a failover, who still has the row a client was promised? Three versions of Orchestrator |
 | | `28-mariadb-forgets.sh` | When does a MariaDB replica forget what it has received? No failover tool |
+| | `31-mysql-remembers.sh` | Does a MySQL replica keep it, after the same steps? And after it changes its primary? |
 | | `29-orc-mariadb-backlog.sh` | Do received rows survive a failover on MariaDB? |
 | several | `16-evidence-gaps.sh` | Smaller claims, each tested by itself |
 
