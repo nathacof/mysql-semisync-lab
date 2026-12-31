@@ -1,7 +1,7 @@
 # MySQL semi-sync lab
 
-One primary and two replicas on your Linux machine, and 24 experiments that break them on purpose.
-Two of those use MariaDB, and start their own servers.
+One primary and two replicas on your Linux machine, and 30 experiments that break them on purpose.
+Seven of those build their own servers instead: groups, up to six servers in three regions, and MariaDB.
 One more, experiment 30, is about reading a server's log from Python, and starts its own servers.
 This is the lab behind the semi-sync series on [Nate's Notes](https://nathan.coffield.me/). Every claim
 in the posts comes from a script here, so you can check it, or prove it wrong.
@@ -9,8 +9,9 @@ in the posts comes from a script here, so you can check it, or prove it wrong.
 ## Start here
 
 You need 64-bit Linux, git, curl, xz, Python 3 and Go 1.21 or newer. The Orchestrator experiments also need gcc.
-Ubuntu 24.04 also needs one package: `sudo apt install libaio1t64`. Nothing else needs root, and everything runs on
-`127.0.0.1`.
+Ubuntu 24.04 also needs one package: `sudo apt install libaio1t64`. Nothing else needs root, except the five
+[experiments with private networks](#experiments-with-private-networks) on Ubuntu 24.04. Everything runs on your own
+machine, and nothing listens on your network.
 
 **To follow post 101 by hand,** build a plain cluster with semi-sync off:
 
@@ -27,7 +28,7 @@ bash verify.sh
 
 The first run downloads MySQL 8.4 and builds [dbdeployer](https://github.com/ProxySQL/dbdeployer) from source.
 To switch from one cluster to the other, run `bash teardown.sh` first. It deletes the cluster and its data, and
-keeps the downloads.
+keeps the downloads. `bash setup.sh --fetch` only downloads MySQL, and starts nothing.
 
 Open a MySQL session on any server with these:
 
@@ -88,10 +89,16 @@ Run a script without a mode, and it lists the modes it has.
 | 302 | `17-ratchet.sh` | Can you raise durability step by step, without failing a write? |
 | 303 | `19-write-burst.sh` | What does the semi-sync brake do under a write burst? |
 | | `20-batch-size.sh` | Can one large transaction switch semi-sync off? |
-| the laptop story | `27-orc-who-has-the-row.sh` | After a failover, who still has the row a client was promised? Three versions of Orchestrator |
-| | `28-mariadb-forgets.sh` | When does a MariaDB replica forget what it has received? No failover tool |
+| 304 | `22-group-or-semisync.sh` | Group Replication and semi-sync, with the same faults: what stops, and what is lost? |
+| 304-old | `23-group-expels-primary.sh` | Can a busy primary be thrown out of its own group? Downloads MySQL 8.0.20 |
+| 401 | `24-region-latency.sh` | What does a commit cost when another region has to say yes? |
+| | `26-region-lost.sh gone` | What is lost with a region? |
+| 402 | `25-takeover.sh` | Who do you have to ask before you take over, and is asking enough? |
+| 403 | `26-region-lost.sh` | What happens when a region is gone, only cut off, or wrongly taken for dead? |
+| bazaar 101 | `27-orc-who-has-the-row.sh` | After a failover, who still has the row a client was promised? Three versions of Orchestrator |
+| bazaar 102 | `28-mariadb-forgets.sh` | When does a MariaDB replica forget what it has received? No failover tool |
 | | `31-mysql-remembers.sh` | Does a MySQL replica keep it, after the same steps? And after it changes its primary? |
-| | `29-orc-mariadb-backlog.sh` | Do received rows survive a failover on MariaDB? |
+| bazaar 103 | `29-orc-mariadb-backlog.sh` | Do received rows survive a failover on MariaDB? |
 | several | `16-evidence-gaps.sh` | Smaller claims, each tested by itself |
 
 The scripts with `orc` in their name build and run [Orchestrator](https://github.com/percona/orchestrator) at
@@ -108,6 +115,8 @@ MYSQL_SERIES=8.0 bash experiments/27-orc-who-has-the-row.sh broken openark
 Experiments 28 and 29 download MariaDB 12.3 or 10.11, about 400 megabytes each, and need about 1 gigabyte of free memory.
 With `BREAK=nofault`, experiments 27 and 29 leave the fault out. Nothing is lost then, so the run must end in `FAILURES`.
 
+The table in 404 comes from experiments 24 and 26.
+
 Experiment 30 doesn't use the cluster. It needs Python 3.11 or newer with `venv`, and downloads MySQL 8.4.8 or 9.7.1, Percona Server
 8.0.45 or MariaDB 10.11.20, about 60 to 400 megabytes each. Its `typo` mode needs no server, only git and g++. `archive.mariadb.org` can forward the MariaDB
 download to a mirror, such as `hasky.mariadb.org`, so a firewall has to allow that too. Or put the file in `downloads/` yourself: the script
@@ -118,15 +127,43 @@ bash experiments/30-parsersql.sh typo
 bash experiments/30-parsersql.sh mysql-8.4
 ```
 
+## Experiments with private networks
+
+Experiments 22 to 26 give every server a network of its own, so that each pair can have its own distance, loss and
+speed. They don't use the cluster from `setup.sh`: they start their own servers, and delete them at the end.
+Start them by name, such as `bash experiments/25-takeover.sh not-stopped`, or with `bash run-all.sh 402`.
+`run-all.sh` without a number leaves them out. With one, it deletes your cluster first, to make room.
+
+- **Memory:** 2 to 3 gigabytes free. A script refuses to start with less.
+- **Tools:** `ip` and `tc` (iproute2), `unshare` and `flock` (util-linux). Experiments 24 to 26 build the log tailer. It needs Go 1.25.3,
+  and Go 1.21 or newer downloads that version by itself.
+  Some kernels can't delay packets by themselves. There the lab builds its own small relay, which needs gcc.
+- **Ubuntu 24.04 blocks private networks for ordinary users.** The script tells you, and lists your choices. It never
+  changes that setting for you. The safest choice is a virtual machine that you can throw away.
+- **The links are measured before every run.** If one is wrong, the run stops.
+
+| Setting | What it does |
+|---|---|
+| `RUNS=3` | runs it three times, and prints the median of each number |
+| `BREAK=link` | makes one link too fast. The run must refuse to start |
+| `BREAK=nofault` | experiments 22 and 26, and the modes of 25 that kill a server: leaves the fault out. The run must end in `FAILURES` |
+| `BREAK=norecover` | `25-takeover.sh primary-dies`: nobody asks the log tailers. It must end in `FAILURES` |
+| `BREAK=near` | experiment 24, `far-replica`, `stretched` or `five`: puts every server in one region. It must end in `FAILURES` |
+| `NET=netem`, `NET=relay` | choose how the delays are made |
+
+The lines that start with `NUMBER` are measured and not judged. They depend on your machine.
+`experiments/net/test_net.sh` tests the networks alone, in 20 seconds and without a database.
+`experiments/net/test_load.sh` tests that the load stops when an experiment says stop.
+
 ## A log tailer for the multi-region experiments
 
 [`binlogsrv/`](binlogsrv/) holds four patches for PlanetScale's archived binlog server, and a script that builds it with and
-without them. Nobody maintains them. The experiments that use it aren't in this repo yet.
+without them. Nobody maintains them. Experiments 24 to 26 use the build with all four.
 
 ## What this lab can't tell you
 
-- Everything runs on one machine. Killing a process is not a power cut, and `netsim.py` and `delay.py` are
-  not a real network.
+- Everything runs on one machine. Killing a process is not a power cut, and `netsim.py`, `delay.py`
+  and the private networks are not a real network.
 - Timings depend on your machine. Compare them with each other, not with the posts.
 - `hooks/` holds small examples that show one idea each. **Don't use them in production.**
 - The accounts and passwords are for a throwaway cluster on `127.0.0.1`. Don't expose it.
