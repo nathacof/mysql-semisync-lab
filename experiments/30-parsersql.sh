@@ -74,7 +74,7 @@ if [ ! -d "$B" ]; then
    mv "$B.tmp" "$B"
 fi
 case $mode in mariadb*) D=mariadbd C=mariadb ;; *) D=mysqld C=mysql ;; esac
-if ldd "$B/bin/$D" | grep -q 'libaio.so.1 => not found'; then   # Ubuntu 24.04 has it under another name
+if ldd "$B/bin/$D" | grep 'libaio.so.1 => not found' >/dev/null; then   # Ubuntu 24.04 has it under another name
    t64=$(ldconfig -p | awk '/libaio\.so\.1t64/ {print $NF; exit}'); [ -n "$t64" ] || die "libaio is missing: sudo apt install libaio1t64"
    mkdir -p "$B/lab-lib"; ln -sf "$t64" "$B/lab-lib/libaio.so.1"
 fi

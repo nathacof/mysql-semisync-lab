@@ -46,7 +46,7 @@ base="$BINARIES/$version"
 
 # Ubuntu/Pop!_OS 24.04 ships libaio.so.1t64; the MySQL tarball wants libaio.so.1.
 # Link it inside the lab only, so no sudo and no system change.
-if ldd "$base/bin/mysqld" | grep -q 'libaio.so.1 => not found'; then
+if ldd "$base/bin/mysqld" | grep 'libaio.so.1 => not found' >/dev/null; then
    t64=$(ldconfig -p | awk '/libaio\.so\.1t64/ {print $NF; exit}')
    [ -n "$t64" ] || die "libaio is missing: sudo apt install libaio1t64"
    mkdir -p "$base/lib/private"
@@ -57,7 +57,7 @@ fi
 # libncurses.so.6 cannot stand in (different symbol versions), so unpack
 # Ubuntu 22.04's libraries into the lab. Checksums are pinned; no sudo.
 export LD_LIBRARY_PATH="$base/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-if ldd "$base/bin/mysql" | grep -Eq 'lib(ncurses|tinfo)\.so\.5 => not found'; then
+if ldd "$base/bin/mysql" | grep -E 'lib(ncurses|tinfo)\.so\.5 => not found' >/dev/null; then
    pool=http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses
    tmp=$(mktemp -d "$LAB/downloads/ncurses5.XXXXXX")
    while read -r sum deb; do
