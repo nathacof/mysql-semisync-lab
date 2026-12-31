@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run the experiments behind one or more posts, one after another.
-# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|bazaar|bazaar-8.0|parsersql|timings]...
+# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|410|bazaar|bazaar-8.0|parsersql|timings]...
 # Without a post number it runs 101 to 303. The others have to be named:
 #   timings            takes 20 minutes by itself
+#   410                experiment 32, about 5 minutes
 #   304, 401 to 403    need private networks and 3 gigabytes of free memory. They delete the sandbox first, to make room
 #   304-old            the same, and downloads MySQL 8.0.20
 #   bazaar             experiments 27 to 29 and 31, about 45 minutes. Downloads MariaDB and builds a second version of Orchestrator
@@ -16,7 +17,7 @@ LAB_LOG=none; source "$(dirname "$0")/env.sh"; unset LAB_LOG
 LABDIR=$LAB LOGS=$LOG_DIR
 STEP_TIMEOUT=${STEP_TIMEOUT:-$((900 * ${RUNS:-1}))}
 POSTS="101 102 103 201 202 203 301 302 303"
-usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|bazaar|bazaar-8.0|parsersql|timings]..." >&2; exit 2; }
+usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|410|bazaar|bazaar-8.0|parsersql|timings]..." >&2; exit 2; }
 
 # post -> "script mode" per line
 steps_for() {
@@ -62,6 +63,7 @@ steps_for() {
       403) modes "26-region-lost.sh gone" far-replica stretched
            modes "26-region-lost.sh cut-off" tailers far-replica stretched five group-and-copy
            echo "experiments/26-region-lost.sh guess" ;;
+      410) modes 32-read-after-write.sh stale wait other-writer cut-off ;;
       timings) echo "experiments/18-orc-timings.sh" ;;
    esac
 }
@@ -70,7 +72,7 @@ list= groups=()
 for a in "$@"; do
    case $a in
       --list) list=1 ;;
-      101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|bazaar|bazaar-8.0|parsersql|timings) groups+=("$a") ;;
+      101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|410|bazaar|bazaar-8.0|parsersql|timings) groups+=("$a") ;;
       *) usage ;;
    esac
 done

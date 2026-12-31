@@ -95,6 +95,7 @@ Run a script without a mode, and it lists the modes it has.
 | | `26-region-lost.sh gone` | What is lost with a region? |
 | 402 | `25-takeover.sh` | Who do you have to ask before you take over, and is asking enough? |
 | 403 | `26-region-lost.sh` | What happens when a region is gone, only cut off, or wrongly taken for dead? |
+| 410 | `32-read-after-write.sh` | Does a replica show you a write that was just answered OK? And if it waits for the write's GTID first? |
 | bazaar 101 | `27-orc-who-has-the-row.sh` | After a failover, who still has the row a client was promised? Three versions of Orchestrator |
 | bazaar 102 | `28-mariadb-forgets.sh` | When does a MariaDB replica forget what it has received? No failover tool |
 | | `31-mysql-remembers.sh` | Does a MySQL replica keep it, after the same steps? And after it changes its primary? |
