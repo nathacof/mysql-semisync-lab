@@ -43,7 +43,8 @@ steps_for() {
            modes 11-orc-raft-fence.sh none none-async default-timeout sql kill kill-late leader-loss agent-crash majority-lost offhost offhost-async ;;
       302) echo "experiments/17-ratchet.sh" ;;
       303) modes 19-write-burst.sh async default braked applier
-           modes 20-batch-size.sh onebig batches ;;
+           modes 20-batch-size.sh onebig batches
+           modes 33-latency-anywhere.sh far narrow primary-disk replica-disk hot-row applier wrong-place arrivals ;;
       bazaar) modes 7-orc-lost-ack.sh error; modes 16-evidence-gaps.sh fail-if-lagging
            local b c; for b in percona proxysql; do for c in broken slow both-slow; do echo "experiments/27-orc-who-has-the-row.sh $c $b"; done; done
            echo "experiments/27-orc-who-has-the-row.sh both-slow percona delay"

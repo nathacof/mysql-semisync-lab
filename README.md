@@ -89,6 +89,7 @@ Run a script without a mode, and it lists the modes it has.
 | 302 | `17-ratchet.sh` | Can you raise durability step by step, without failing a write? |
 | 303 | `19-write-burst.sh` | What does the semi-sync brake do under a write burst? |
 | | `20-batch-size.sh` | Can one large transaction switch semi-sync off? |
+| | `33-latency-anywhere.sh` | Does the brake work wherever the wait comes from? Needs `strace`. Takes 15 minutes |
 | 304 | `22-group-or-semisync.sh` | Group Replication and semi-sync, with the same faults: what stops, and what is lost? |
 | 304-old | `23-group-expels-primary.sh` | Can a busy primary be thrown out of its own group? Downloads MySQL 8.0.20 |
 | 401 | `24-region-latency.sh` | What does a commit cost when another region has to say yes? |
@@ -117,6 +118,8 @@ Experiments 28 and 29 download MariaDB 12.3 or 10.11, about 400 megabytes each, 
 With `BREAK=nofault`, experiments 27 and 29 leave the fault out. Nothing is lost then, so the run must end in `FAILURES`.
 
 The table in 404 comes from experiments 24 and 26.
+
+Experiment 33 makes disks slow with `strace`, without root: `sudo apt install strace`.
 
 Experiment 30 doesn't use the cluster. It needs Python 3.11 or newer with `venv`, and downloads MySQL 8.4.8 or 9.7.1, Percona Server
 8.0.45 or MariaDB 10.11.20, about 60 to 400 megabytes each. Its `typo` mode needs no server, only git and g++. `archive.mariadb.org` can forward the MariaDB
