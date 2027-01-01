@@ -89,7 +89,7 @@ Run a script without a mode, and it lists the modes it has.
 | 302 | `17-ratchet.sh` | Can you raise durability step by step, without failing a write? |
 | 303 | `19-write-burst.sh` | What does the semi-sync brake do under a write burst? |
 | | `20-batch-size.sh` | Can one large transaction switch semi-sync off? |
-| | `33-latency-anywhere.sh` | Does the brake work wherever the wait comes from? Needs `strace`. Takes 15 minutes |
+| | `33-latency-anywhere.sh` | Does the brake work wherever the wait comes from, and what does a burst do to everybody else? Needs `strace`. Takes 25 minutes |
 | 304 | `22-group-or-semisync.sh` | Group Replication and semi-sync, with the same faults: what stops, and what is lost? |
 | 304-old | `23-group-expels-primary.sh` | Can a busy primary be thrown out of its own group? Downloads MySQL 8.0.20 |
 | 401 | `24-region-latency.sh` | What does a commit cost when another region has to say yes? |
