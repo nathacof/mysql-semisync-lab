@@ -379,6 +379,7 @@ settings() {
 
 # in_progress = rate x seconds, within the tolerance
 check_law() {
+  local how=${2:-counted}
   local product
   local answer
 
@@ -388,7 +389,7 @@ check_law() {
     (${in_progress} * ${LAW_TOLERANCE} / 100) ^ 2")
   check "Little's Law holds with $1 clients" \
     "${rate} per second x ${seconds} seconds = ${product} in progress" \
-    "${product} is within ${LAW_TOLERANCE}% of the ${in_progress} counted" \
+    "${product} is within ${LAW_TOLERANCE}% of the ${in_progress} ${how}" \
     "${answer}" yes
 }
 
@@ -782,12 +783,12 @@ run_way_back() {
   step "Fill the link that carries the answers. ${FEW} clients"
   open_client_link "${LINK_BYTES}"
   run_clients_behind_link "${FEW}" 20
-  check_law "${FEW}"
+  check_law "${FEW}" "clients, each with one in progress"
   check_ceiling "${most_answers}"
   few_rate=${rate}
   step "${MANY} clients"
   run_clients_behind_link "${MANY}" 20
-  check_law "${MANY}"
+  check_law "${MANY}" "clients, each with one in progress"
   check_ceiling "${most_answers}"
   answer=$(holds "${rate} <= ${base_rate} / 2")
   check "The clients slowed down, and nobody told them to" \
@@ -866,6 +867,9 @@ one_burst() {
   note "$1 a second, clients that $2: really ${pace} a second." \
     "typical wait before ${before} seconds, worst after ${worst}" \
     "the burst took ${burst_took} seconds, steady again after ${back}"
+  if [[ ${back} == -1 ]]; then
+    die "it never got steady again in the $((LOOK_AFTER - 8)) seconds after"
+  fi
 }
 
 no_inserts() {
@@ -880,7 +884,7 @@ no_inserts() {
 # Prints: steady commits a second before the burst, their typical wait then,
 # their worst wait after it, when it was steady again, and how long the burst
 # took. Steady again: the first of 3 seconds in a row in which the typical
-# commit waits at most 0.2 seconds, or twice what it waited before.
+# commit waits at most 0.2 seconds, or twice what it waited before. -1: never.
 summarize_burst() {
   awk -v look="${LOOK_BEFORE}" -v after="${LOOK_AFTER}" '
     function median(list, n,   i, j, t) {
@@ -911,7 +915,7 @@ summarize_burst() {
         if (calm == 3) break
       }
       printf "%.1f %.3f %.2f %d %.2f\n", bn / (look - 5), before, worst,
-        s - 2, done ? done - t0 : 0
+        calm == 3 ? s - 2 : -1, done ? done - t0 : 0
     }' "$1"
 }
 
@@ -961,10 +965,12 @@ run_burst() {
       "${again_wait} seconds, at most twice the ${line}" "${answer}" yes
   done
   # the last load is the one that leaves the least room
-  answer=$(holds "${again_arrive} >= 2 * ${again_wait}")
+  answer=$(holds "${again_arrive} >= 2 * ${again_wait} &&
+    ${again_arrive} > ${line}")
   check "Clients that don't wait: it takes at least twice as long" \
     "new ones keep joining, so only the room to spare shortens the line" \
-    "${again_arrive} seconds against ${again_wait}" "${answer}" yes
+    "${again_arrive} seconds against ${again_wait}, and more than ${line}" \
+    "${answer}" yes
   finish "A burst makes everybody wait, also those who didn't send it." \
     "Clients that wait stop sending, and that ends the line early." \
     "${summary}"
