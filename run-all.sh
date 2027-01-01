@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run the experiments behind one or more posts, one after another.
-# Usage: run-all.sh [--list] [101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|410|bazaar|bazaar-8.0|parsersql|timings]...
+# Usage: run-all.sh [--list] [101|102|103|201|202|203|204|301|302|303|304|304-old|401|402|403|410|bazaar|bazaar-8.0|parsersql|timings]...
 # Without a post number it runs 101 to 303. The others have to be named:
 #   timings            takes 20 minutes by itself
+#   204                experiment 34, about 5 minutes. Downloads MariaDB
 #   410                experiment 32, about 5 minutes
 #   304, 401 to 403    need private networks and 3 gigabytes of free memory. They delete the sandbox first, to make room
 #   304-old            the same, and downloads MySQL 8.0.20
@@ -17,7 +18,7 @@ LAB_LOG=none; source "$(dirname "$0")/env.sh"; unset LAB_LOG
 LABDIR=$LAB LOGS=$LOG_DIR
 STEP_TIMEOUT=${STEP_TIMEOUT:-$((900 * ${RUNS:-1}))}
 POSTS="101 102 103 201 202 203 301 302 303"
-usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|410|bazaar|bazaar-8.0|parsersql|timings]..." >&2; exit 2; }
+usage() { echo "usage: $0 [--list] [101|102|103|201|202|203|204|301|302|303|304|304-old|401|402|403|410|bazaar|bazaar-8.0|parsersql|timings]..." >&2; exit 2; }
 
 # post -> "script mode" per line
 steps_for() {
@@ -39,6 +40,10 @@ steps_for() {
            modes 9-orc-hook.sh set set-fail gated gated-fail preset pre-fail
            modes 16-evidence-gaps.sh hook-ampersand
            modes 21-orc-backlog.sh wait nowait limit ;;
+      204) local a; for a in healthy slow stopped broken breaks-later; do
+              modes "34-mariadb-failover-order.sh receiver-first" $a; modes "34-mariadb-failover-order.sh receiver-last" $a
+           done
+           modes "34-mariadb-failover-order.sh by-position" stopped broken ;;
       301) modes 10-orc-raft.sh elsewhere colocated no-majority two-nodes-host two-nodes-peer two-servers
            modes 11-orc-raft-fence.sh none none-async default-timeout sql kill kill-late leader-loss agent-crash majority-lost offhost offhost-async ;;
       302) echo "experiments/17-ratchet.sh" ;;
@@ -73,7 +78,7 @@ list= groups=()
 for a in "$@"; do
    case $a in
       --list) list=1 ;;
-      101|102|103|201|202|203|301|302|303|304|304-old|401|402|403|410|bazaar|bazaar-8.0|parsersql|timings) groups+=("$a") ;;
+      101|102|103|201|202|203|204|301|302|303|304|304-old|401|402|403|410|bazaar|bazaar-8.0|parsersql|timings) groups+=("$a") ;;
       *) usage ;;
    esac
 done

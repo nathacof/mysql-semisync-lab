@@ -83,6 +83,7 @@ Run a script without a mode, and it lists the modes it has.
 | | `8-orc-errant.sh` | What happens to a transaction only one server has? |
 | | `9-orc-hook.sh` | Can a write get in before your failover hook has finished? |
 | | `21-orc-backlog.sh` | Does the promotion script have to wait for the relay log? |
+| 204 | `34-mariadb-failover-order.sh` | Is the failover order in 204 safe on MariaDB, and which order is? No failover tool |
 | 301 | `10-orc-raft.sh` | What does it cost to run Orchestrator on the database hosts? |
 | | `11-orc-raft-fence.sh` | Can a primary that is cut off fence itself in time? |
 | | `18-orc-timings.sh` | How much do those timings vary? Takes 20 minutes |
@@ -114,7 +115,7 @@ MYSQL_SERIES=8.0 bash setup.sh
 MYSQL_SERIES=8.0 bash experiments/27-orc-who-has-the-row.sh broken openark
 ```
 
-Experiments 28 and 29 download MariaDB 12.3 or 10.11, about 400 megabytes each, and need about 1 gigabyte of free memory.
+Experiments 28, 29 and 34 download MariaDB 12.3 or 10.11, about 400 megabytes each, and need about 1 gigabyte of free memory.
 With `BREAK=nofault`, experiments 27 and 29 leave the fault out. Nothing is lost then, so the run must end in `FAILURES`.
 
 The table in 404 comes from experiments 24 and 26.
