@@ -16,9 +16,12 @@
 #   applier       the replicas receive, but don't apply. Nobody waits for that
 #   wrong-place   slow disk, semi-sync off, full links: slowed, and still lost
 #   arrivals      clients that arrive without waiting for each other
+#   way-back      the link that carries the answers back to the clients is full
+#   burst         60 commits at once meet a steady load, four times: the load
+#                 takes half or 80% of the links, and its clients wait or don't
 #
 # To prove that the checks can fail:
-#   DELAY=none        add no delay. Every mode with a delay must fail
+#   DELAY=none        add no delay. Every mode with a delay must fail, and burst
 #   SEMISYNC=off      in the far mode: nobody waits for the replicas
 #   HALF_WINDOW=yes   count the work of half the time. The law must fail
 #
@@ -53,6 +56,11 @@ readonly LINK_PORT=4440      # r1's. r2 takes the next one
 readonly ARRIVALS=40         # new clients a second
 readonly ARRIVAL_SECONDS=15
 readonly MAX_CONNECTIONS=100
+readonly CLIENT_PORT=4442     # the clients' link to the primary, in way-back
+readonly BURST=60             # commits at once
+readonly STEADY_LOADS="10 16" # commits a second, of the 20 that fit
+readonly LOOK_BEFORE=20       # seconds of steady load before the burst
+readonly LOOK_AFTER=40        # seconds of steady load after it
 
 relays=()    # process ids of the two links
 load=''      # process id of the load, while it runs
@@ -60,10 +68,11 @@ work=''      # folder for temporary files
 statement='' # what every client sends, over and over
 pattern=''   # matches that statement in the server's own tables
 counter=''   # query that counts the finished statements
+clients=()   # process ids of the clients behind their own link
 
 usage() {
   echo "usage: $0 far|narrow|primary-disk|replica-disk|hot-row|applier" >&2
-  echo "       |wrong-place|arrivals" >&2
+  echo "       |wrong-place|arrivals|way-back|burst" >&2
   exit 2
 }
 
@@ -109,24 +118,34 @@ use_one_row() {
   counter="SELECT hits FROM lab.hot"
 }
 
+# Become one of MySQL's own programs. Run it in the background or in ( ).
+#   $1  the program   the rest: its arguments
+mysql_program() {
+  local program=$1
+  shift
+
+  # It sets the paths that the MySQL programs need.
+  set +u
+  # shellcheck source=/dev/null
+  source "${sb}/primary/sb_include" >/dev/null
+  # shellcheck disable=SC2154 # sb_include sets it
+  export LD_LIBRARY_PATH=${CLIENT_LD_LIBRARY_PATH}
+  # shellcheck disable=SC2154 # and this one
+  exec "${CLIENT_BASEDIR}/bin/${program}" \
+    --defaults-file="${sb}/primary/my.sandbox.cnf" --user=root "$@"
+}
+
 # Clients that wait: each sends its next statement after the last one's OK.
 # They keep their connections open, so a new connection costs nothing here.
+#   $1  how many clients   $2  statements in all   $3  what they send
+slap() {
+  mysql_program mysqlslap --create-schema=lab --no-drop --delimiter=';' \
+    --concurrency="$1" --number-of-queries="$2" --query="$3" >/dev/null
+}
+
 #   $1  how many clients
 start_load() {
-  (
-    # It sets the paths that the MySQL programs need.
-    set +u
-    # shellcheck source=/dev/null
-    source "${sb}/primary/sb_include" >/dev/null
-    # shellcheck disable=SC2154 # sb_include sets it
-    export LD_LIBRARY_PATH=${CLIENT_LD_LIBRARY_PATH}
-    # shellcheck disable=SC2154 # and this one
-    exec "${CLIENT_BASEDIR}/bin/mysqlslap" \
-      --defaults-file="${sb}/primary/my.sandbox.cnf" --user=root \
-      --create-schema=lab --no-drop --delimiter=';' \
-      --concurrency="$1" --number-of-queries=100000000 \
-      --query="${statement}" >/dev/null
-  ) &
+  slap "$1" 100000000 "${statement}" &
   load=$!
 }
 
@@ -658,10 +677,304 @@ run_arrivals() {
     "SUMMARY arrivals: most in progress ${most}, refused ${refused}"
 }
 
+# --- a full link back to the clients -----------------------------------------
+
+# The clients' own link to the primary. All of them share it.
+#   $1  bytes per second for the answers, 0 for no limit
+open_client_link() {
+  local cap=$1
+  local primary_port
+
+  if [[ ${DELAY} == none ]]; then
+    cap=0
+  fi
+  note "the clients' link: answers get ${cap} bytes per second (0 = no limit)"
+  cut_links
+  require 10 "something else is listening on port ${CLIENT_PORT}" \
+    port_is_free "${CLIENT_PORT}"
+  primary_port=$(p 'SELECT @@port')
+  python3 "${LABDIR}/delay.py" "${CLIENT_PORT}" "${primary_port}" 0 \
+    "${cap}" shared &
+  relays+=("$!")
+  sleep 1
+}
+
+# One client behind that link. It writes down the seconds of each statement,
+# as it saw them: from sending it until the whole answer was there.
+#   $1  file for the seconds
+client_behind_link() {
+  mysql_program mysql --protocol=tcp --host=127.0.0.1 \
+    --port="${CLIENT_PORT}" --unbuffered -vvv \
+    < <(yes "${statement};" || true) \
+    > >(grep --line-buffered -ao '^Query OK.*' >"$1" || true) 2>/dev/null
+}
+
+# Run clients behind the link and measure them from their own side: the server
+# is done with an answer as soon as the network has taken it.
+# Sets rate, seconds and in_progress. Every client always has one statement in
+# progress, so that is the number of clients.
+#   $1  clients   $2  seconds
+run_clients_behind_link() {
+  local i
+  local began
+  local rows
+  local busy
+
+  rm -f -- "${work:?}"/client.*
+  for ((i = 0; i < $1; i++)); do
+    : >"${work}/client.${i}"
+    client_behind_link "${work}/client.${i}" &
+    clients+=("$!")
+  done
+  sleep "${WARM_UP}"
+  for ((i = 0; i < $1; i++)); do
+    wc -l <"${work}/client.${i}" >"${work}/skip.${i}"
+  done
+  began=$(p "SELECT UNIX_TIMESTAMP(SYSDATE(6)), (${counter})")
+  sleep "$2"
+  rows=$(p "SELECT UNIX_TIMESTAMP(SYSDATE(6)), (${counter})")
+  busy=$(p "SELECT COUNT(*) FROM performance_schema.processlist
+    WHERE COMMAND = 'Query' AND ID <> CONNECTION_ID()")
+  for ((i = 0; i < $1; i++)); do
+    tail -n "+$(($(<"${work}/skip.${i}") + 1))" "${work}/client.${i}"
+  done >"${work}/seconds"
+  stop_clients
+  in_progress=$1
+  most=$1
+  rate=$(echo "${began} ${rows}" | awk -v half="${HALF_WINDOW}" '{
+    n = $4 - $2; if (half == "yes") n /= 2; printf "%.1f", n / ($3 - $1) }')
+  # "Query OK, 0 rows affected (0.82 sec)", or "(1 min 2.34 sec)"
+  seconds=$(awk -F'[()]' '{ split($2, t, " ")
+      s += t[2] == "min" ? t[1] * 60 + t[3] : t[1]; n++ }
+    END { printf "%.5f", n ? s / n : 0 }' "${work}/seconds")
+  note "${rate} per second, ${seconds} seconds each, as the clients saw it" \
+    "at the end the server was working on ${busy} of the $1"
+}
+
+stop_clients() {
+  local pid
+
+  for pid in "${clients[@]}"; do
+    kill "${pid}" 2>/dev/null || true
+    wait "${pid}" 2>/dev/null || true # it reports the signal
+  done
+  clients=()
+}
+
+run_way_back() {
+  local most_answers=$((LINK_BYTES / BIG_ROW))
+  local few_rate
+  local answer
+
+  counter="SELECT COUNT(*) FROM lab.work"
+  statement="CALL lab.save_and_read()"
+  "${sb}/p" -u root --delimiter=// -e "CREATE PROCEDURE lab.save_and_read()
+    BEGIN
+      INSERT INTO lab.work (payload) VALUES ('x');
+      SELECT REPEAT('x', ${BIG_ROW}) AS page;
+    END"
+  note "each statement commits a small row and returns ${BIG_ROW} bytes"
+  step "Before: ${MANY} clients, a link with no limit"
+  open_client_link 0
+  run_clients_behind_link "${MANY}" 8
+  base_rate=${rate}
+
+  step "Fill the link that carries the answers. ${FEW} clients"
+  open_client_link "${LINK_BYTES}"
+  run_clients_behind_link "${FEW}" 20
+  check_law "${FEW}"
+  check_ceiling "${most_answers}"
+  few_rate=${rate}
+  step "${MANY} clients"
+  run_clients_behind_link "${MANY}" 20
+  check_law "${MANY}"
+  check_ceiling "${most_answers}"
+  answer=$(holds "${rate} <= ${base_rate} / 2")
+  check "The clients slowed down, and nobody told them to" \
+    "the commit is done, but a client waits for the whole answer" \
+    "${rate} per second is at most half of the ${base_rate} before" \
+    "${answer}" yes
+  answer=$(holds "${rate} <= 1.3 * ${few_rate}")
+  check "More clients only wait longer" \
+    "they stand in one line, and it moves no faster" \
+    "${rate} per second is at most 1.3 times the ${few_rate}" \
+    "${answer}" yes
+  summary="SUMMARY way-back: before ${base_rate} per second. ${FEW} clients:"
+  summary+=" ${few_rate}. ${MANY} clients: ${rate} per second x ${seconds}"
+  summary+=" seconds"
+  finish_slowed "The wait was the way back to the clients."
+}
+
+# --- a burst -----------------------------------------------------------------
+
+# A new client for every commit, on a clock: late ones don't slow the next.
+#   $1  commits a second   $2  seconds   $3  what they send
+arrive_on_time() {
+  local i
+  local now
+  local gap
+  local began=${EPOCHREALTIME/./}
+  local pids=()
+
+  for ((i = 0; i < $1 * $2; i++)); do
+    now=${EPOCHREALTIME/./}
+    gap=$(awk "BEGIN { s = (${i} / $1) - (${now} - ${began}) / 1e6
+      print (s > 0) ? s : 0 }")
+    sleep "${gap}"
+    "${sb}/p" -u root -e "$3" >/dev/null &
+    pids+=("$!")
+  done
+  for i in "${pids[@]}"; do
+    wait "${i}" || true # a missing row shows in the count
+  done
+}
+
+# One steady load, and one burst in the middle of it.
+# Sets before, worst and back: seconds.
+#   $1  commits a second   $2  wait or arrive: do its clients wait for the OK?
+one_burst() {
+  local row="(payload) VALUES (REPEAT('x', ${BIG_ROW}))"
+  local pause
+
+  p "TRUNCATE TABLE lab.steady; TRUNCATE TABLE lab.burst;
+    TRUNCATE TABLE performance_schema.events_statements_history_long"
+  if [[ $2 == wait ]]; then
+    # a random pause, so that they don't all commit at the same moment
+    pause=$(awk "BEGIN {
+      print 2 * (${MANY} / $1 - ${BIG_ROW} / ${LINK_BYTES}) }")
+    slap "${MANY}" 100000000 \
+      "INSERT INTO lab.steady ${row}; DO SLEEP(${pause} * RAND())" &
+  else
+    arrive_on_time "$1" $((LOOK_BEFORE + LOOK_AFTER)) \
+      "INSERT INTO lab.steady ${row}" &
+  fi
+  load=$!
+  sleep "${LOOK_BEFORE}"
+  (slap "${BURST}" "${BURST}" "INSERT INTO lab.burst ${row}")
+  sleep $((LOOK_AFTER - 5))
+  # started, and how long it took. Both in seconds, from the server's timer
+  p "SELECT IF(DIGEST_TEXT LIKE '%burst%', 'burst', 'steady'),
+      TIMER_START / 1e12, TIMER_WAIT / 1e12
+    FROM performance_schema.events_statements_history_long
+    WHERE DIGEST_TEXT LIKE 'INSERT INTO%' AND TIMER_WAIT > 0
+    ORDER BY TIMER_START" >"${work}/burst.$1.$2"
+  stop_load
+  require "${LONG_WAIT}" "commits are still waiting" no_inserts
+  require "${LONG_WAIT}" "the replicas are behind" replicas_caught_up
+  summarize_burst "${work}/burst.$1.$2" >"${work}/summary"
+  read -r pace before worst back burst_took <"${work}/summary"
+  note "$1 a second, clients that $2: really ${pace} a second." \
+    "typical wait before ${before} seconds, worst after ${worst}" \
+    "the burst took ${burst_took} seconds, steady again after ${back}"
+}
+
+no_inserts() {
+  local busy
+
+  busy=$(p "SELECT COUNT(*) FROM performance_schema.processlist
+    WHERE COMMAND = 'Query' AND INFO LIKE 'INSERT INTO%'
+      AND ID <> CONNECTION_ID()")
+  [[ ${busy} == 0 ]]
+}
+
+# Prints: steady commits a second before the burst, their typical wait then,
+# their worst wait after it, when it was steady again, and how long the burst
+# took. Steady again: the first of 3 seconds in a row in which the typical
+# commit waits at most 0.2 seconds, or twice what it waited before.
+summarize_burst() {
+  awk -v look="${LOOK_BEFORE}" -v after="${LOOK_AFTER}" '
+    function median(list, n,   i, j, t) {
+      for (i = 2; i <= n; i++) {
+        t = list[i]
+        for (j = i - 1; j > 0 && list[j] > t; j--) list[j + 1] = list[j]
+        list[j + 1] = t
+      }
+      return n ? list[int((n + 1) / 2)] : 0
+    }
+    $1 == "burst" && !t0 { t0 = $2 }
+    $1 == "burst" && $2 + $3 > done { done = $2 + $3 }
+    $1 == "steady" { start[++n] = $2; took[n] = $3 }
+    END {
+      if (!t0) t0 = start[1] + look
+      for (i = 1; i <= n; i++) {
+        t = start[i] - t0
+        if (t < 0 && t >= -look + 5) { b[++bn] = took[i] }
+        if (t + took[i] >= 0 && t < after && took[i] > worst) worst = took[i]
+      }
+      before = median(b, bn)
+      limit = before * 2 > 0.2 ? before * 2 : 0.2
+      for (s = 0; s < after - 8; s++) {
+        m = 0; split("", one)
+        for (i = 1; i <= n; i++)
+          if (start[i] - t0 >= s && start[i] - t0 < s + 1) one[++m] = took[i]
+        calm = (m && median(one, m) <= limit) ? calm + 1 : 0
+        if (calm == 3) break
+      }
+      printf "%.1f %.3f %.2f %d %.2f\n", bn / (look - 5), before, worst,
+        s - 2, done ? done - t0 : 0
+    }' "$1"
+}
+
+run_burst() {
+  local rate_wanted
+  local kind
+  local answer
+  local line=$((BURST * BIG_ROW / LINK_BYTES))
+  local key
+  local again_wait
+  local again_arrive
+  declare -A again
+
+  p "CREATE TABLE lab.steady LIKE lab.work;
+    CREATE TABLE lab.burst LIKE lab.work;
+    SET GLOBAL max_connections = 1000;
+    UPDATE performance_schema.setup_consumers SET ENABLED = 'YES'
+      WHERE NAME = 'events_statements_history_long'"
+  step "Make both links narrow, with rows of ${BIG_ROW} bytes"
+  note "$((LINK_BYTES / BIG_ROW)) commits a second fit"
+  add_links 0 "${LINK_BYTES}"
+  summary="SUMMARY burst: worst wait and steady again after, in seconds."
+  for rate_wanted in ${STEADY_LOADS}; do
+    for kind in wait arrive; do
+      step "${rate_wanted} commits a second, then ${BURST} at once" \
+        "the steady clients ${kind}"
+      one_burst "${rate_wanted}" "${kind}"
+      key="${rate_wanted}-${kind}"
+      again["${key}"]=${back}
+      summary+=" ${key}: ${worst}, ${back}."
+      answer=$(holds "${before} > 0 && ${before} < 0.3")
+      check "Before the burst, nobody waits long" \
+        "the links have room to spare" \
+        "the typical commit took ${before} seconds, under 0.3" \
+        "${answer}" yes
+      answer=$(holds "${worst} >= 0.75 * ${line}")
+      check "The steady clients pay for the burst" \
+        "${BURST} rows take ${line} seconds on the link, and they go first" \
+        "the worst wait was ${worst} seconds, at least 75% of ${line}" \
+        "${answer}" yes
+    done
+    again_wait=${again["${rate_wanted}-wait"]}
+    again_arrive=${again["${rate_wanted}-arrive"]}
+    answer=$(holds "${again_wait} <= 2 * ${line}")
+    check "Clients that wait: steady again soon" \
+      "while they wait they send nothing, so the line ends with the burst" \
+      "${again_wait} seconds, at most twice the ${line}" "${answer}" yes
+  done
+  # the last load is the one that leaves the least room
+  answer=$(holds "${again_arrive} >= 2 * ${again_wait}")
+  check "Clients that don't wait: it takes at least twice as long" \
+    "new ones keep joining, so only the room to spare shortens the line" \
+    "${again_arrive} seconds against ${again_wait}" "${answer}" yes
+  finish "A burst makes everybody wait, also those who didn't send it." \
+    "Clients that wait stop sending, and that ends the line early." \
+    "${summary}"
+}
+
 # --- start and end -----------------------------------------------------------
 
 cleanup() {
   stop_load
+  stop_clients
   # a commit that waits for a replica would hold up the shutdown
   "${sb}/p" -u root -e "SET GLOBAL rpl_semi_sync_source_enabled=0" \
     2>/dev/null || true
@@ -686,6 +999,8 @@ main() {
     applier) title="The replicas can't keep up" run=run_applier ;;
     wrong-place) title="A brake in the wrong place" run=run_wrong_place ;;
     arrivals) title="Clients that don't wait" run=run_arrivals ;;
+    way-back) title="The way back to the clients is full" run=run_way_back ;;
+    burst) title="A burst meets a steady load" run=run_burst ;;
     *) usage ;;
   esac
   case ${mode} in
