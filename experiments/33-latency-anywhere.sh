@@ -10,7 +10,8 @@
 #   far           the replicas are 20 milliseconds away
 #   narrow        the links to the replicas are full
 #   primary-disk  every flush on the primary takes longer. Needs strace
-#   replica-disk  every flush on the replicas takes longer. Needs strace
+#   replica-disk  the replicas flush before they answer, and each flush takes
+#                 longer. Needs strace
 #   hot-row       every client changes the same row, replicas far away
 #   applier       the replicas receive, but don't apply. Nobody waits for that
 #   wrong-place   slow disk, semi-sync off, full links: slowed, and still lost
@@ -480,11 +481,15 @@ run_primary_disk() {
 run_replica_disk() {
   local most_commits=$((1000000 / (EVENTS * REPLICA_FLUSH)))
 
-  sync_relay_log=1
+  # Before: as in every mode, the replicas answer without flushing. With
+  # flushing on, a real disk can be the bottleneck already.
   use_small_rows
   slow_disk replicas 1
   measure_baseline
-  step "Make the replicas' disks slow"
+  step "Make the replicas flush before they answer, to slow disks"
+  if [[ ${DELAY} == normal ]]; then
+    sync_relay_log=1
+  fi
   slow_disk replicas "${REPLICA_FLUSH}"
   measure_slowed "${most_commits}" "${most_commits}" bottleneck
   finish_slowed "The wait was the disks of other servers."
