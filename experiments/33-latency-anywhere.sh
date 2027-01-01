@@ -81,9 +81,11 @@ require() {
 }
 
 # Print yes or no: is this expression true? Decimals are fine.
-#   $1  an awk expression
+#   $1  an awk expression. It may span lines, which awk itself doesn't allow
 holds() {
-  awk "BEGIN { print ($1) ? \"yes\" : \"no\" }"
+  local expression=${1//$'\n'/ }
+
+  awk "BEGIN { print (${expression}) ? \"yes\" : \"no\" }"
 }
 
 # --- load --------------------------------------------------------------------
@@ -310,6 +312,7 @@ restart_with_slow_disk() {
       "${BASEDIR}/bin/mysqld" --defaults-file="${folder}/my.sandbox.cnf" \
       >"${work}/$1.out" 2>&1
   ) &
+  disown # or Bash reports it as killed when the sandbox is rebuilt
   require "${LONG_WAIT}" "$1 did not start under strace" answers "$2"
   note "$1: each flush is held for at least $3 microseconds"
 }
@@ -318,12 +321,17 @@ restart_with_slow_disk() {
 #   $1  primary or replicas   $2  microseconds
 slow_disk() {
   local delay=$2
+  local node
 
   if [[ ${DELAY} == none ]]; then
     delay=1
   fi
   if [[ $1 == primary ]]; then
     restart_with_slow_disk primary p "${delay}"
+    # otherwise they try again only after a minute
+    for node in r1 r2; do
+      "${node}" "STOP REPLICA IO_THREAD; START REPLICA IO_THREAD"
+    done
   else
     restart_with_slow_disk node1 r1 "${delay}"
     restart_with_slow_disk node2 r2 "${delay}"
@@ -562,10 +570,11 @@ run_wrong_place() {
     "the disk's pace has nothing to do with the link's ${most_rows} rows" \
     "${missing} rows on neither replica, more than the ${MANY} unanswered" \
     "${answer}" yes
+  summary="SUMMARY wrong-place: before ${base_rate}, after ${rate} per second,"
+  summary+=" ${missing} of ${committed} rows lost"
   finish "Any wait slows the clients down." \
     "Only the wait for a replica makes the OK true." \
-    "SUMMARY wrong-place: before ${base_rate}, after ${rate} per second," \
-    "  ${missing} of ${committed} rows lost"
+    "${summary}"
 }
 
 # The rows on the replica that has the most.
